@@ -376,6 +376,14 @@ namespace Game1
             try
             {
                 string text = GetiPhoneDocumentsPath() + "/" + filename;
+                if (data == null)
+                {
+                    if (File.Exists(text))
+                    {
+                        File.Delete(text);
+                    }
+                    return;
+                }
                 using (FileStream fileStream = new FileStream(text, FileMode.Create, FileAccess.Write, FileShare.ReadWrite))
                 {
                     fileStream.Write(ArrayCast.cast(data), 0, data.Length);

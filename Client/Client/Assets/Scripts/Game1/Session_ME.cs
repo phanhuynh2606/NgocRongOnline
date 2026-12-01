@@ -158,17 +158,22 @@ namespace Game1
     			try
     			{
     				int b = message.reader().readUnsignedByte();
-			key = new sbyte[b];
-			for (int i = 0; i < b; i++)
+    				sbyte[] newKey = new sbyte[b];
+    				for (int i = 0; i < b; i++)
     				{
-    					key[i] = message.reader().readSByte();
+    					newKey[i] = message.reader().readSByte();
     				}
-    				for (int j = 0; j < key.Length - 1; j++)
+    				for (int j = 0; j < newKey.Length - 1; j++)
     				{
-    					ref sbyte reference = ref key[j + 1];
-    					reference ^= key[j];
+    					newKey[j + 1] ^= newKey[j];
     				}
-    				getKeyComplete = true;
+    				lock (keyLock)
+    				{
+    					key = newKey;
+    					curR = 0;
+    					curW = 0;
+    					getKeyComplete = true;
+    				}
     				GameMidlet.IP2 = message.reader().readUTF();
     				GameMidlet.PORT2 = message.reader().readInt();
     				GameMidlet.isConnect2 = ((message.reader().readByte() != 0) ? true : false);
@@ -506,28 +511,36 @@ namespace Game1
     		}
     	}
 
+    	private static readonly object keyLock = new object();
+
     	public static sbyte readKey(sbyte b)
 	{
-		sbyte[] array = key;
-		int num = curR++;
-		sbyte result = (sbyte)((array[num] & 0xFF) ^ (b & 0xFF));
-		if (curR >= key.Length)
+		lock (keyLock)
 		{
-			curR %= key.Length;
+			sbyte[] array = key;
+			if (array == null || array.Length == 0)
+			{
+				return b;
+			}
+			int num = curR % array.Length;
+			curR = (num + 1) % array.Length;
+			return (sbyte)((array[num] & 0xFF) ^ (b & 0xFF));
 		}
-		return result;
 	}
     
     	public static sbyte writeKey(sbyte b)
 	{
-		sbyte[] array = key;
-		int num = curW++;
-		sbyte result = (sbyte)((array[num] & 0xFF) ^ (b & 0xFF));
-		if (curW >= key.Length)
+		lock (keyLock)
 		{
-			curW %= key.Length;
+			sbyte[] array = key;
+			if (array == null || array.Length == 0)
+			{
+				return b;
+			}
+			int num = curW % array.Length;
+			curW = (num + 1) % array.Length;
+			return (sbyte)((array[num] & 0xFF) ^ (b & 0xFF));
 		}
-		return result;
 	}
     
     	public static void onRecieveMsg(Message msg)
@@ -600,9 +613,13 @@ namespace Game1
     	private static void cleanNetwork()
     	{
     		Interlocked.Increment(ref sessionGeneration);
-    		key = null;
-    		curR = 0;
-    		curW = 0;
+    		lock (keyLock)
+    		{
+    			key = null;
+    			curR = 0;
+    			curW = 0;
+    			getKeyComplete = false;
+    		}
     		try
     		{
     			connected = false;

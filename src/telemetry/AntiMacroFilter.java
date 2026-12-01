@@ -20,7 +20,8 @@ public class AntiMacroFilter {
     private final Map<Long, PlayerActionHistory> playerHistories = new ConcurrentHashMap<>();
 
     // Cleanup interval tracking
-    private long lastCleanupTime = System.currentTimeMillis();
+    private final java.util.concurrent.atomic.AtomicLong lastCleanupTime =
+            new java.util.concurrent.atomic.AtomicLong(System.currentTimeMillis());
     private static final long CLEANUP_INTERVAL_MS = 600000L; // 10 minutes
 
     public static class FilterDecision {
@@ -39,7 +40,8 @@ public class AntiMacroFilter {
     }
 
     private static class PlayerActionHistory {
-        long lastActionTime = 0L;
+        final long createdAt = System.currentTimeMillis();
+        volatile long lastActionTime = 0L;
         int lastX = -1;
         int lastY = -1;
         String lastActionType = "";
@@ -103,38 +105,40 @@ public class AntiMacroFilter {
         long playerId = player.id;
         PlayerActionHistory history = playerHistories.computeIfAbsent(playerId, id -> new PlayerActionHistory());
 
-        long elapsedSinceLast = now - history.lastActionTime;
+        synchronized (history) {
+            long elapsedSinceLast = now - history.lastActionTime;
 
-        // 1. Check AFK Idling (> 10s idle and player stays at exact same spot)
-        if (history.lastActionTime > 0 && elapsedSinceLast > TelemetryConfig.AFK_THRESHOLD_MS) {
-            boolean isSamePosition = (history.lastX == targetX && history.lastY == targetY);
-            boolean isMoveAction = "MOVE".equals(actionType);
-            
-            // If player was idle > 10s and continues to send stationary move / no-op, drop
-            if (isMoveAction && isSamePosition) {
-                return FilterDecision.DROP_AFK;
+            // 1. Check AFK Idling (> 10s idle and player stays at exact same spot)
+            if (history.lastActionTime > 0 && elapsedSinceLast > TelemetryConfig.AFK_THRESHOLD_MS) {
+                boolean isSamePosition = (history.lastX == targetX && history.lastY == targetY);
+                boolean isMoveAction = "MOVE".equals(actionType);
+
+                // If player was idle > 10s and continues to send stationary move / no-op, drop
+                if (isMoveAction && isSamePosition) {
+                    return FilterDecision.DROP_AFK;
+                }
+                // If player is resuming active gameplay after AFK (e.g. moves away or attacks), allow
+                // and clear recent macro intervals to restart clean observation
+                history.intervals.clear();
             }
-            // If player is resuming active gameplay after AFK (e.g. moves away or attacks), allow
-            // and clear recent macro intervals to restart clean observation
-            history.intervals.clear();
-        }
 
-        // 2. Anti-Macro / Auto-Clicker Detection
-        if (TelemetryConfig.ANTI_MACRO_FILTER_ENABLED && history.lastActionTime > 0) {
-            history.addInterval(elapsedSinceLast);
+            // 2. Anti-Macro / Auto-Clicker Detection
+            if (TelemetryConfig.ANTI_MACRO_FILTER_ENABLED && history.lastActionTime > 0) {
+                history.addInterval(elapsedSinceLast);
 
-            double stdDev = history.computeStdDev();
-            if (stdDev < TelemetryConfig.MACRO_STD_DEV_THRESHOLD_MS) {
-                // Suspiciously low timing variance with rapid clicks (< 6ms std dev) -> Macro tool
-                return FilterDecision.DROP_MACRO;
+                double stdDev = history.computeStdDev();
+                if (stdDev < TelemetryConfig.MACRO_STD_DEV_THRESHOLD_MS) {
+                    // Suspiciously low timing variance with rapid clicks (< 6ms std dev) -> Macro tool
+                    return FilterDecision.DROP_MACRO;
+                }
             }
-        }
 
-        // Action accepted: Update player action history
-        history.lastActionTime = now;
-        history.lastX = targetX;
-        history.lastY = targetY;
-        history.lastActionType = actionType;
+            // Action accepted: Update player action history
+            history.lastActionTime = now;
+            history.lastX = targetX;
+            history.lastY = targetY;
+            history.lastActionType = actionType;
+        }
 
         // Periodic maintenance cleanup
         periodicCleanup(now);
@@ -146,10 +150,13 @@ public class AntiMacroFilter {
      * Purges stale histories of players who haven't performed actions in 30 minutes.
      */
     private void periodicCleanup(long now) {
-        if (now - lastCleanupTime > CLEANUP_INTERVAL_MS) {
-            lastCleanupTime = now;
+        long prev = lastCleanupTime.get();
+        if (now - prev > CLEANUP_INTERVAL_MS && lastCleanupTime.compareAndSet(prev, now)) {
             long expireThreshold = now - 1800000L; // 30 minutes
-            playerHistories.entrySet().removeIf(entry -> entry.getValue().lastActionTime < expireThreshold);
+            playerHistories.entrySet().removeIf(entry -> {
+                PlayerActionHistory h = entry.getValue();
+                return Math.max(h.lastActionTime, h.createdAt) < expireThreshold;
+            });
         }
     }
 

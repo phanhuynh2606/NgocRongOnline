@@ -928,8 +928,8 @@ namespace Game1
     
     	public static Image loadImage(string path)
     	{
-    		path = Main.res + "/x" + mGraphics.zoomLevel + path;
-    		path = cutPng(path);
+    		string rawPath = path;
+    		path = cutPng(Main.res + "/x" + mGraphics.zoomLevel + rawPath);
     		Image result = null;
     		try
     		{
@@ -938,6 +938,26 @@ namespace Game1
     		catch (Exception catchErr_4)
     		{
     		    Cout.LogWarning("[GameCanvas.Part2.cs] " + catchErr_4.Message);
+    		}
+    		if (result == null && mGraphics.zoomLevel != 1)
+    		{
+    			try
+    			{
+    				result = Image.createImage(cutPng(Main.res + "/x1" + rawPath));
+    			}
+    			catch (Exception)
+    			{
+    			}
+    		}
+    		if (result == null && mGraphics.zoomLevel != 2)
+    		{
+    			try
+    			{
+    				result = Image.createImage(cutPng(Main.res + "/x2" + rawPath));
+    			}
+    			catch (Exception)
+    			{
+    			}
     		}
     		return result;
     	}

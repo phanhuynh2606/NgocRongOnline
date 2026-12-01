@@ -48,6 +48,7 @@ public class MySession implements ISession {
 
     public int typeClient;
     public byte zoomLevel = 2;
+    public final java.util.concurrent.atomic.AtomicBoolean isSendingRes = new java.util.concurrent.atomic.AtomicBoolean(false);
 
     public long lastTimeLogout;
     public boolean joinedGame;

@@ -172,7 +172,11 @@ namespace Game1.God
             ChatTextField chat = ChatTextField.gI();
             if (chat.strChat.Equals(strChat[0]))
             {
-                int increase = int.Parse(chat.tfChat.getText());
+                if (!int.TryParse(chat.tfChat.getText(), out int increase) || increase <= 0)
+                {
+                    GameCanvas.startOKDlg("Số lượng không hợp lệ");
+                    return;
+                }
                 if (index <= 1 && increase % 20 != 0)
                 {
                     GameCanvas.startOKDlg("HP, KI Phải Chia Hết Cho 20");

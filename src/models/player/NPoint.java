@@ -376,8 +376,8 @@ public class NPoint {
                 this.dameAdd += param;
                 break;
             case 2: //HP, KI+#000
-                this.hpAdd += param * 1000;
-                this.mpAdd += param * 1000;
+                this.hpAdd += (long) param * 1000L;
+                this.mpAdd += (long) param * 1000L;
                 break;
             case 3:// vô hiệu chưởng
                 this.voHieuChuong += param;
@@ -410,10 +410,10 @@ public class NPoint {
                 this.tlDameAttMob.add(param);
                 break;
             case 22: //HP+#K
-                this.hpAdd += param * 1000;
+                this.hpAdd += (long) param * 1000L;
                 break;
             case 23: //MP+#K
-                this.mpAdd += param * 1000;
+                this.mpAdd += (long) param * 1000L;
                 break;
             case 24: //Làm chậm
                 this.isLamCham = true;
@@ -778,7 +778,8 @@ public class NPoint {
         if (this.player.isPhuHoMapMabu) {
             hpMax += 1_000_000;
         }
-        if (this.player.fusion.typeFusion != ConstPlayer.NON_FUSION) {
+        if (this.player.fusion.typeFusion != ConstPlayer.NON_FUSION
+                && this.player.pet != null && this.player.pet.nPoint != null) {
             hpMax += this.player.pet.nPoint.hpMax;
         }
 
@@ -789,7 +790,8 @@ public class NPoint {
                 hpMax += (hpMax * percent / 100L);
             }
         }
-        if (this.player.zone != null && MapService.gI().isMapBlackBallWar(this.player.zone.map.mapId)) {
+        if (this.player.zone != null && this.player.zone.map != null
+                && MapService.gI().isMapBlackBallWar(this.player.zone.map.mapId)) {
             hpMax *= this.player.effectSkin.xHPKI;
         }
         if (this.player.itemTime != null && this.player.itemTime.isUseBoHuyet && !this.player.itemTime.isUseBoHuyet2) {
@@ -868,7 +870,7 @@ public class NPoint {
         if (this.player.isPhuHoMapMabu) {
             mpMax += 1_000_000;
         }
-        if (this.player.fusion.typeFusion != 0) {
+        if (this.player.fusion.typeFusion != 0 && this.player.pet != null && this.player.pet.nPoint != null) {
             mpMax += this.player.pet.nPoint.mpMax;
         }
 
@@ -876,7 +878,8 @@ public class NPoint {
         if (this.player.setClothes.picolo == 5) {
             mpMax *= 2;
         }
-        if (this.player.zone != null && MapService.gI().isMapBlackBallWar(this.player.zone.map.mapId)) {
+        if (this.player.zone != null && this.player.zone.map != null
+                && MapService.gI().isMapBlackBallWar(this.player.zone.map.mapId)) {
             mpMax *= this.player.effectSkin.xHPKI;
         }
         if (this.player.itemTime != null && this.player.itemTime.isUseBoKhi && !this.player.itemTime.isUseBoKhi2) {
@@ -1018,7 +1021,7 @@ public class NPoint {
         if (this.player.isPhuHoMapMabu) {
             dame += 10_000;
         }
-        if (this.player.fusion.typeFusion != 0) {
+        if (this.player.fusion.typeFusion != 0 && this.player.pet != null && this.player.pet.nPoint != null) {
             dame += this.player.pet.nPoint.dame;
         }
 
@@ -1029,7 +1032,8 @@ public class NPoint {
         if (this.player.itemTime != null && this.player.itemTime.isUseCuongNo2) {
             dame = (long) (dame * 2.2);
         }
-        if (this.player.zone != null && MapService.gI().isMapBlackBallWar(this.player.zone.map.mapId)) {
+        if (this.player.zone != null && this.player.zone.map != null
+                && MapService.gI().isMapBlackBallWar(this.player.zone.map.mapId)) {
             dame *= this.player.effectSkin.xDame;
         }
         if (this.player.effectSkill.isMonkey) {
@@ -1038,7 +1042,8 @@ public class NPoint {
                 dame += (dame * percent / 100L);
             }
         }
-        if (this.player.zone != null && MapService.gI().isMapCold(this.player.zone.map) && !this.isKhongLanh) {
+        if (this.player.zone != null && this.player.zone.map != null
+                && MapService.gI().isMapCold(this.player.zone.map) && !this.isKhongLanh) {
             dame /= 2;
         }
         if (!this.player.isBoss && !this.player.isNewPet && TimeUtil.checkTime(EventDAO.getRemainingTimeToIncreaseDame())) {
@@ -1424,6 +1429,9 @@ public class NPoint {
     }
 
     public int getCurrPercentMP() {
+        if (this.mpMax <= 0) {
+            return 100;
+        }
         return (int) ((long) this.mp * 100 / this.mpMax);
     }
 
@@ -1538,7 +1546,8 @@ public class NPoint {
 //            if (this.player.zone != null && this.player.zone.map != null && MapService.gI().isMapNguHanhSon(this.player.zone.map.mapId)) {
 //                tiemNang *= 4;
 //            }
-            if (MapService.gI().isMapBanDoKhoBau(this.player.zone.map.mapId)) {
+            if (this.player.zone != null && this.player.zone.map != null
+                    && MapService.gI().isMapBanDoKhoBau(this.player.zone.map.mapId)) {
                 tiemNang *= 2;
                 if (tiemNang > 2_000_000) {
                     tiemNang = 2_000_000;
@@ -1902,7 +1911,12 @@ public class NPoint {
             tng = ((defg * (500000L + (500000L + (defg - 1L) * 100000L))) / 2L);
         }
         if (critg > 0) {
-            tncm = ((50L * (((long) Math.pow(5L, critg) - 1L)) / (5L - 1L) * 1000000L));
+            int cappedCrit = Math.min(critg, 16);
+            long pow5 = 1L;
+            for (int i = 0; i < cappedCrit; i++) {
+                pow5 *= 5L;
+            }
+            tncm = ((50L * (pow5 - 1L)) / 4L) * 1000000L;
         }
         return tnhp + tnki + tnsd + tng + tncm;
     }

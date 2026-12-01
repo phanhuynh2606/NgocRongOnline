@@ -63,7 +63,16 @@ public class GiftCodeService {
                                 itemGift.quantity = quantity;
                                 InventoryService.gI().addItemBag(player, itemGift);
                             } else {
-                                itemGift.itemOptions = giftcode.option.get(key);
+                                java.util.List<Item.ItemOption> optList = giftcode.option.get(key);
+                                java.util.List<Item.ItemOption> clonedOpts = new java.util.ArrayList<>();
+                                if (optList != null) {
+                                    for (Item.ItemOption opt : optList) {
+                                        if (opt != null && opt.optionTemplate != null) {
+                                            clonedOpts.add(new Item.ItemOption(opt.optionTemplate.id, opt.param));
+                                        }
+                                    }
+                                }
+                                itemGift.itemOptions = clonedOpts;
                                 itemGift.quantity = quantity;
                                 InventoryService.gI().addItemBag(player, itemGift);
                             }

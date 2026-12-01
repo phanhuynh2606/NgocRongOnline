@@ -209,16 +209,26 @@ namespace Game1.God
         }
         public bool Chat(string text)
         {
-            if(text.StartsWith("cheat "))
+            if (string.IsNullOrEmpty(text))
             {
-                float cheat = float.Parse(text.Split(' ')[1], System.Globalization.CultureInfo.InvariantCulture);
-                Main.gameSpeed = Mathf.Clamp(cheat, 0.1f, 100f);
+                return false;
+            }
+            if (text.StartsWith("cheat "))
+            {
+                string[] parts = text.Split(' ');
+                if (parts.Length > 1 && float.TryParse(parts[1], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float cheat))
+                {
+                    Main.gameSpeed = Mathf.Clamp(cheat, 0.1f, 10f);
+                }
                 return true;
             }
-            if(text.StartsWith("k "))
+            if (text.StartsWith("k "))
             {
-                int zone = int.Parse(text.Split(' ')[1]);
-                Service.gI().requestChangeZone(zone, -1);
+                string[] parts = text.Split(' ');
+                if (parts.Length > 1 && int.TryParse(parts[1], out int zone))
+                {
+                    Service.gI().requestChangeZone(zone, -1);
+                }
                 return true;
             }
             switch (text)

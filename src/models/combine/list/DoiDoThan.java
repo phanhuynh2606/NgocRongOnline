@@ -51,9 +51,16 @@ public class DoiDoThan {
             case 567 -> manhHD = 1379; // Giày Xayda
         }
         if (manhHD != -1) {
+            if (InventoryService.gI().getCountEmptyBag(player) <= 0) {
+                Service.gI().sendThongBao(player, "Bạn phải có ít nhất 1 ô trống hành trang");
+                return;
+            }
             Item newItem = ItemService.gI().createNewItem((short) manhHD);
             newItem.itemOptions.add(new ItemOption(30, 0));
-            InventoryService.gI().addItemBag(player, newItem);
+            if (!InventoryService.gI().addItemBag(player, newItem)) {
+                Service.gI().sendThongBao(player, "Hành trang đã đầy!");
+                return;
+            }
             Service.gI().sendThongBao(player, "|7|Bạn nhận được " + newItem.template.name);
             InventoryService.gI().subQuantityItemsBag(player, dtl, 1);
             player.inventory.subGold(500_000_000);
@@ -96,7 +103,6 @@ public class DoiDoThan {
             int skhId = ItemService.gI().randomSKHId(player.gender);
             Item item = ItemService.gI().itemSKH(itemId, skhId);
             InventoryService.gI().addItemBag(player, item);
-            InventoryService.gI().subQuantityItemsBag(player, dohdodayne, 1);
             itemdohdlucbovao.forEach(it -> InventoryService.gI().subQuantityItemsBag(player, it, 1));
             InventoryService.gI().sendItemBags(player);
             Service.gI().sendMoney(player);

@@ -438,7 +438,7 @@ namespace Game1
             Message message = null;
             try
             {
-                message = messageSubCommand(-99);
+                message = messageSubCommand(18);
                 message.writer().writeByte(typePotential);
                 message.writer().writeShort(num);
                 session.sendMessage(message);

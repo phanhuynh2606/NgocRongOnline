@@ -40,22 +40,30 @@ namespace Game1
             {
                 return string.Empty;
             }
-            return resourcePath.Replace('\\', '/').TrimStart('/');
+            string clean = resourcePath.Replace('\\', '/').TrimStart('/');
+            int lastSlash = clean.LastIndexOf('/');
+            if (lastSlash > 0)
+            {
+                // Thư mục trong StreamingAssets/Resources là chữ thường, giữ nguyên casing tên file
+                clean = clean.Substring(0, lastSlash).ToLowerInvariant() + clean.Substring(lastSlash);
+            }
+            return clean;
         }
 
         private static byte[] ReadAndroidStreamingFile(string url)
         {
             using (UnityWebRequest req = UnityWebRequest.Get(url))
             {
-                req.timeout = 2;
+                req.timeout = 1;
                 UnityWebRequestAsyncOperation op = req.SendWebRequest();
+                // Giới hạn vòng chờ ngắn (50ms) để tránh treo cứng Main Thread PlayerLoop tới 2s mỗi file
                 int waitMs = 0;
-                while (!op.isDone && waitMs < 2000)
+                while (!op.isDone && waitMs < 50)
                 {
                     Thread.Sleep(1);
                     waitMs++;
                 }
-                if (req.result == UnityWebRequest.Result.Success && req.downloadHandler != null)
+                if (op.isDone && req.result == UnityWebRequest.Result.Success && req.downloadHandler != null)
                 {
                     return req.downloadHandler.data;
                 }
@@ -71,22 +79,29 @@ namespace Game1
                 return null;
             }
 
+            bool endsWithPng = normalizedPath.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
+            bool endsWithBytes = normalizedPath.EndsWith(".bytes", StringComparison.OrdinalIgnoreCase);
+
             try
             {
                 if (root.IndexOf("://", StringComparison.Ordinal) >= 0)
                 {
-                    if (preferPng)
+                    string baseUrl = root.TrimEnd('/') + "/" + normalizedPath;
+                    if (preferPng && !endsWithPng)
                     {
-                        byte[] pngBytes = ReadAndroidStreamingFile(root.TrimEnd('/') + "/" + normalizedPath + ".png");
+                        byte[] pngBytes = ReadAndroidStreamingFile(baseUrl + ".png");
                         if (pngBytes != null && pngBytes.Length > 0) return pngBytes;
                     }
-                    byte[] directBytes = ReadAndroidStreamingFile(root.TrimEnd('/') + "/" + normalizedPath);
+                    byte[] directBytes = ReadAndroidStreamingFile(baseUrl);
                     if (directBytes != null && directBytes.Length > 0) return directBytes;
-                    byte[] rawBytes = ReadAndroidStreamingFile(root.TrimEnd('/') + "/" + normalizedPath + ".bytes");
-                    if (rawBytes != null && rawBytes.Length > 0) return rawBytes;
+                    if (!preferPng && !endsWithPng && !endsWithBytes)
+                    {
+                        byte[] rawBytes = ReadAndroidStreamingFile(baseUrl + ".bytes");
+                        if (rawBytes != null && rawBytes.Length > 0) return rawBytes;
+                    }
                     return null;
                 }
-                if (preferPng)
+                if (preferPng && !endsWithPng)
                 {
                     string pngPath = Path.Combine(root, normalizedPath + ".png");
                     if (File.Exists(pngPath))
@@ -101,13 +116,16 @@ namespace Game1
                     return File.ReadAllBytes(directPath);
                 }
 
-                string bytesPath = Path.Combine(root, normalizedPath + ".bytes");
-                if (File.Exists(bytesPath))
+                if (!endsWithBytes && !endsWithPng)
                 {
-                    return File.ReadAllBytes(bytesPath);
+                    string bytesPath = Path.Combine(root, normalizedPath + ".bytes");
+                    if (File.Exists(bytesPath))
+                    {
+                        return File.ReadAllBytes(bytesPath);
+                    }
                 }
 
-                if (!preferPng)
+                if (!preferPng && !endsWithPng)
                 {
                     string pngPath = Path.Combine(root, normalizedPath + ".png");
                     if (File.Exists(pngPath))

@@ -720,9 +720,6 @@ namespace Game1
                         }
                         Char.myCharz().countKill = 0;
                         break;
-                    case 66:
-                        Res.outz("ME DIE XP DOWN NOT IMPLEMENT YET!!!!!!!!!!!!!!!!!!!!!!!!!!");
-                        break;
                     case -8:
                         GameCanvas.debug("SA89", 2);
                         @char = GameScr.findCharInMap(msg.reader().readInt());

@@ -45,6 +45,7 @@ public class ConsignShopManager {
     public String[] tabName = {"Áo Quần", "Găng Tay", "Phụ Kiện", "Linh tinh", ""};
     public List<ConsignItem> listItem = new ArrayList<>();
     private final java.util.Set<Integer> pendingDeleteIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private final java.util.Set<Integer> inFlightAsyncIds = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     @SuppressWarnings("unchecked")
     private static String serializeOptions(ConsignItem it) {
@@ -79,6 +80,9 @@ public class ConsignShopManager {
             List<ConsignItem> toUpdate = new ArrayList<>();
             for (ConsignItem it : snapshot) {
                 if (it == null || it.player_sell <= 0 || it.itemId <= 0 || it.quantity <= 0) {
+                    continue;
+                }
+                if (inFlightAsyncIds.contains(it.id)) {
                     continue;
                 }
                 if (!it.persistedInDb) {
@@ -299,6 +303,18 @@ public class ConsignShopManager {
         this.lastTimeUpdate = System.currentTimeMillis();
     }
 
+    public String serializeItemOptions(ConsignItem it) {
+        return serializeOptions(it);
+    }
+
+    public void addPendingDelete(int itemId) {
+        pendingDeleteIds.add(itemId);
+    }
+
+    public void removePendingDelete(int itemId) {
+        pendingDeleteIds.remove(itemId);
+    }
+
     // Thread-safe method để thêm item
     public void addItem(ConsignItem item) {
         if (item != null) {
@@ -516,6 +532,106 @@ public class ConsignShopManager {
 
     public int nextItemId() {
         return nextItemId.incrementAndGet();
+    }
+
+    @FunctionalInterface
+    public interface ThrowingSqlWork {
+        void execute(Connection con) throws Exception;
+    }
+
+    public boolean awaitPendingDbWrites(long timeoutMs) {
+        try {
+            dbExecutor.submit(() -> {}).get(Math.max(0L, timeoutMs), java.util.concurrent.TimeUnit.MILLISECONDS);
+            return true;
+        } catch (Exception e) {
+            Logger.logException(ConsignShopManager.class, e, "Timeout/error awaiting consign DB writes");
+            return false;
+        }
+    }
+
+    public void executeAtomicTransactionAsync(String opName, ThrowingSqlWork shopSqlWork, Runnable onDbSuccess, models.player.Player... players) {
+        executeAtomicTransactionAsync(-1, opName, shopSqlWork, onDbSuccess, null, players);
+    }
+
+    /**
+     * Thực thi giao dịch shop_ky_gui + cập nhật PlayerSnapshot trong CÙNG 1 JDBC Transaction,
+     * tránh split-brain (mất đồ hoặc dupe tiền/đồ khi DB lỗi giữa chừng).
+     */
+    public void executeAtomicTransactionAsync(int consignItemId, String opName, ThrowingSqlWork shopSqlWork,
+            Runnable onDbSuccess, Runnable onDbFailure, models.player.Player... players) {
+        List<database.daos.PlayerDAO.PlayerSaveSnapshot> snapshots = database.daos.PlayerDAO.extractSnapshots(players);
+        if (consignItemId > 0) {
+            inFlightAsyncIds.add(consignItemId);
+        }
+        database.daos.PlayerDAO.registerPendingSave();
+        dbExecutor.execute(() -> {
+            boolean committed = false;
+            try {
+                saveLock.lock();
+                List<Long> lockIds = snapshots.stream()
+                        .map(s -> s.playerId)
+                        .distinct()
+                        .sorted()
+                        .toList();
+                List<ReentrantLock> playerLocks = new ArrayList<>(lockIds.size());
+                for (Long id : lockIds) {
+                    ReentrantLock plLock = database.daos.PlayerDAO.getSaveLock(id);
+                    plLock.lock();
+                    playerLocks.add(plLock);
+                }
+                try (Connection con = AlyraManager.getConnection()) {
+                    if (con == null) {
+                        Logger.error("[ConsignShopManager] Connection null during " + opName);
+                        return;
+                    }
+                    con.setAutoCommit(false);
+                    try {
+                        if (shopSqlWork != null) {
+                            shopSqlWork.execute(con);
+                        }
+                        List<database.daos.PlayerDAO.PlayerSaveSnapshot> executed = new ArrayList<>(snapshots.size());
+                        for (database.daos.PlayerDAO.PlayerSaveSnapshot snap : snapshots) {
+                            if (database.daos.PlayerDAO.persistSnapshotOnConnection(con, snap)) {
+                                executed.add(snap);
+                            }
+                        }
+                        con.commit();
+                        con.setAutoCommit(true);
+                        committed = true;
+                        for (database.daos.PlayerDAO.PlayerSaveSnapshot snap : executed) {
+                            database.daos.PlayerDAO.markSnapshotCommitted(snap);
+                        }
+                        if (onDbSuccess != null) {
+                            onDbSuccess.run();
+                        }
+                    } catch (Exception e) {
+                        try {
+                            con.rollback();
+                        } catch (Exception ignored) {
+                        }
+                        Logger.logException(ConsignShopManager.class, e, "Lỗi atomic transaction " + opName);
+                    }
+                } catch (Exception e) {
+                    Logger.logException(ConsignShopManager.class, e, "Lỗi kết nối atomic transaction " + opName);
+                } finally {
+                    for (int i = playerLocks.size() - 1; i >= 0; i--) {
+                        playerLocks.get(i).unlock();
+                    }
+                    saveLock.unlock();
+                }
+            } finally {
+                if (!committed && onDbFailure != null) {
+                    try {
+                        onDbFailure.run();
+                    } catch (Exception ignored) {
+                    }
+                }
+                if (consignItemId > 0) {
+                    inFlightAsyncIds.remove(consignItemId);
+                }
+                database.daos.PlayerDAO.unregisterPendingSave();
+            }
+        });
     }
 
     public List<ConsignItem> getItemsSnapshot() {

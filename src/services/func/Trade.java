@@ -116,12 +116,17 @@ public class Trade {
             return;
         }
 
-        Item item;
-        if (pl.equals(this.player1)) {
-            item = itemsBag1.get(index);
-        } else {
-            item = itemsBag2.get(index);
+        List<Item> bag = pl.equals(this.player1) ? itemsBag1 : itemsBag2;
+        List<Item> tradeList = pl.equals(this.player1) ? itemsTrade1 : itemsTrade2;
+        if (bag == null || index < 0 || index >= bag.size()) {
+            Service.gI().sendThongBaoFromAdmin(pl, "|7|Vị trí vật phẩm không hợp lệ!");
+            return;
         }
+        if (tradeList.size() >= 100) {
+            Service.gI().sendThongBaoFromAdmin(pl, "|7|Số lượng ô giao dịch đã đạt giới hạn!");
+            return;
+        }
+        Item item = bag.get(index);
 
         if (item == null || quantity > item.quantity || quantity <= 0) {
             Service.gI().sendThongBaoFromAdmin(pl, "|7|Số lượng hoặc vật phẩm không hợp lệ!");
@@ -137,6 +142,11 @@ public class Trade {
         if (quantity > 99999) {
             int n = quantity / 99999;
             int left = quantity % 99999;
+            int chunksNeeded = n + (left > 0 ? 1 : 0);
+            if (tradeList.size() + chunksNeeded > 100) {
+                Service.gI().sendThongBaoFromAdmin(pl, "|7|Số lượng vật phẩm chia nhỏ vượt quá giới hạn ô giao dịch!");
+                return;
+            }
 
             for (int i = 0; i < n; i++) {
                 Item itemTrade = ItemService.gI().copyItem(item);

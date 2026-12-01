@@ -6,6 +6,7 @@ Script kiểm tra lỗi biên dịch (Compile Check) toàn diện cho Project NR
 import os
 import sys
 import glob
+import shutil
 import subprocess
 import tempfile
 
@@ -142,7 +143,7 @@ def check_server_compile():
         for f in os.listdir(lib_dir):
             if f.endswith(".jar"):
                 jars.append(os.path.abspath(os.path.join(lib_dir, f)))
-    cp = ";".join(jars) if jars else "."
+    cp = os.pathsep.join(jars) if jars else "."
 
     # Lấy danh sách .java (dùng forward slash để tránh lỗi escape trong javac response file)
     java_files = []
@@ -161,7 +162,7 @@ def check_server_compile():
 
     temp_out = tempfile.mkdtemp(prefix="nro_build_test_")
     try:
-        cmd = ["javac", "-encoding", "UTF-8", "-cp", cp, "-d", temp_out, f"@{tf_path}"]
+        cmd = ["javac", "-encoding", "UTF-8", "--release", "21", "-cp", cp, "-d", temp_out, f"@{tf_path}"]
         res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
 
         if res.returncode == 0:
@@ -178,6 +179,7 @@ def check_server_compile():
                 os.remove(tf_path)
             except Exception:
                 pass
+        shutil.rmtree(temp_out, ignore_errors=True)
 
 
 def main():

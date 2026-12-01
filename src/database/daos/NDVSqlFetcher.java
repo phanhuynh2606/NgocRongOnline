@@ -1319,7 +1319,8 @@ public class NDVSqlFetcher {
                 player.lastTimeJoinCDRD = Long.parseLong(dataArray.get(1).toString());
                 player.talkToThuongDe = Boolean.parseBoolean(dataArray.get(2).toString());
                 player.talkToThanMeo = Boolean.parseBoolean(dataArray.get(2).toString());
-                if (player.clan.ConDuongRanDoc == null || player.lastTimeJoinCDRD != player.clan.lastTimeOpenConDuongRanDoc) {
+                if (player.clan == null || player.clan.ConDuongRanDoc == null
+                        || player.lastTimeJoinCDRD != player.clan.lastTimeOpenConDuongRanDoc) {
                     player.joinCDRD = false;
                     player.talkToThuongDe = false;
                     player.talkToThanMeo = false;
@@ -1560,10 +1561,16 @@ public class NDVSqlFetcher {
         }
             try {
                 dataArray = (JSONArray) JSONValue.parse(rs.getString("boughtSkills"));
-                for (Object code : dataArray) {
-                    player.BoughtSkills.add((int) code);
+                if (dataArray != null) {
+                    for (Object code : dataArray) {
+                        if (code instanceof Number num) {
+                            player.BoughtSkills.add(num.intValue());
+                        } else if (code != null) {
+                            player.BoughtSkills.add(Integer.parseInt(code.toString()));
+                        }
+                    }
+                    dataArray.clear();
                 }
-                dataArray.clear();
             } catch (Exception e) {
             utils.Logger.error("[NDVSqlFetcher] " + e.getMessage());
         }

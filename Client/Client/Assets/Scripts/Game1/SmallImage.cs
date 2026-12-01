@@ -48,7 +48,15 @@ namespace Game1
     
     	public static void freeBig()
     	{
-    		imgbig = null;
+    		if (imgbig != null)
+    		{
+    			for (int i = 0; i < imgbig.Length; i++)
+    			{
+    				imgbig[i]?.releaseTexture();
+    				imgbig[i] = null;
+    			}
+    			imgbig = null;
+    		}
     		mSystem.gcc();
     	}
     

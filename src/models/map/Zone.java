@@ -223,7 +223,7 @@ public class Zone {
         this.players = new CopyOnWriteArrayList<>();
         this.bosses = new CopyOnWriteArrayList<>();
         this.pets = new CopyOnWriteArrayList<>();
-        this.mobs = new ArrayList<>();
+        this.mobs = new CopyOnWriteArrayList<>();
         this.items = new ArrayList<>();
         this.trapMaps = new ArrayList<>();
         this.maBuHolds = new ArrayList<>();

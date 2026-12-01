@@ -51,6 +51,8 @@ def run_java_tests():
         os.path.join(ROOT_DIR, "tools", "test", "TestP0SecurityFixes.java"),
         os.path.join(ROOT_DIR, "tools", "test", "TestProtocolContract.java"),
         os.path.join(ROOT_DIR, "tools", "test", "LoadTestClient.java"),
+        os.path.join(ROOT_DIR, "tools", "test", "TestTelemetry.java"),
+        os.path.join(ROOT_DIR, "tools", "test", "TestConsignShopPerformance.java"),
     ]
     java_sources.extend(test_files)
 
@@ -78,7 +80,12 @@ def run_java_tests():
             return False
 
         run_cp = f"{out_dir}{cp_sep}{classpath_lib}"
-        test_classes = ["test.TestP0SecurityFixes", "test.TestProtocolContract"]
+        test_classes = [
+            "test.TestP0SecurityFixes",
+            "test.TestProtocolContract",
+            "tools.test.TestTelemetry",
+            "test.TestConsignShopPerformance",
+        ]
         for cls in test_classes:
             print(f"\n-> Executing {cls} (timeout={TIMEOUT_SEC}s)...")
             try:

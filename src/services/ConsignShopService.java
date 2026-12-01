@@ -15,7 +15,6 @@ import java.sql.ResultSet;
 import java.sql.Statement;
 import java.util.*;
 import database.AlyraManager;
-import database.daos.NDVSqlFetcher; // Unused import
 import java.io.IOException;
 import org.json.simple.JSONArray;
 import org.json.simple.JSONObject;
@@ -137,12 +136,24 @@ public class ConsignShopService {
 
             it.isBuy = true;
             it.markDirty();
-            manager.updateItemBoughtAsync(it.id);
-            database.daos.PlayerDAO.updatePlayerAsync(pl);
-            Player seller = server.Client.gI().getPlayer(it.player_sell);
-            if (seller != null) {
-                database.daos.PlayerDAO.updatePlayerAsync(seller);
-            }
+            final int itemId = it.id;
+            ConsignShopManager.ThrowingSqlWork buySqlWork = con -> {
+                try (PreparedStatement ps = con
+                        .prepareStatement("UPDATE `shop_ky_gui` SET `isBuy` = 1 WHERE `id` = ?")) {
+                    ps.setInt(1, itemId);
+                    ps.executeUpdate();
+                }
+            };
+            manager.executeAtomicTransactionAsync(
+                    itemId,
+                    "consign-buy-" + itemId,
+                    buySqlWork,
+                    () -> it.dirty = false,
+                    () -> {
+                        it.isBuy = false;
+                        it.dirty = false;
+                    },
+                    pl);
             Service.gI().sendMoney(pl);
             InventoryService.gI().sendItemBags(pl);
             Service.gI().sendThongBao(pl, "Bạn đã nhận được " + item.template.name);
@@ -157,7 +168,10 @@ public class ConsignShopService {
     }
 
     public ConsignItem getItemBuy(Player pl, int id) {
-        for (ConsignItem it : ConsignShopManager.gI().listItem) {
+        if (pl == null) {
+            return null;
+        }
+        for (ConsignItem it : ConsignShopManager.gI().getItemsSnapshot()) {
             if (it != null && it.id == id && it.player_sell == pl.id) {
                 return it;
             }
@@ -165,8 +179,18 @@ public class ConsignShopService {
         return null;
     }
 
+    private void deleteConsignAndSavePlayer(ConsignShopManager manager, int itemId, Player pl, String opName) {
+        manager.addPendingDelete(itemId);
+        manager.executeAtomicTransactionAsync(itemId, opName + "-" + itemId, con -> {
+            try (PreparedStatement ps = con.prepareStatement("DELETE FROM `shop_ky_gui` WHERE `id` = ?")) {
+                ps.setInt(1, itemId);
+                ps.executeUpdate();
+            }
+        }, () -> manager.removePendingDelete(itemId), () -> manager.removePendingDelete(itemId), pl);
+    }
+
     public void openShopKyGui(Player pl, byte index, int page) {
-        if (pl == null || pl.getSession() == null) {
+        if (pl == null || pl.getSession() == null || page < 0) {
             return;
         }
         ConsignPage pageResult = getConsignPage(index, page, 20);
@@ -309,8 +333,7 @@ public class ConsignShopService {
                         }
                         InventoryService.gI().sendItemBags(pl);
                         Service.gI().sendMoney(pl);
-                        manager.deleteItemAsync(it.id);
-                        database.daos.PlayerDAO.updatePlayerAsync(pl);
+                        deleteConsignAndSavePlayer(manager, it.id, pl, "consign-cancel");
                         Service.gI().sendThongBao(pl, "Hủy bán vật phẩm thành công");
                         openShopKyGui(pl);
                     }
@@ -346,12 +369,11 @@ public class ConsignShopService {
                         if (it.goldSell > 0) {
                             pl.inventory.addGold(receivedAmount);
                         } else {
-                            pl.inventory.addGem((int) receivedAmount);
+                            pl.inventory.addGem((int) Math.min(receivedAmount, Integer.MAX_VALUE));
                         }
                         Service.gI().sendMoney(pl);
                         InventoryService.gI().sendItemBags(pl); // Send updated inventory to player
-                        manager.deleteItemAsync(it.id);
-                        database.daos.PlayerDAO.updatePlayerAsync(pl);
+                        deleteConsignAndSavePlayer(manager, it.id, pl, "consign-claim");
                         Service.gI().sendThongBao(pl, String.format("Bạn đã nhận được %s (đã trừ %s phí)",
                                 utils.Util.powerToString(receivedAmount), utils.Util.powerToString(fee)));
                         openShopKyGui(pl);
@@ -365,7 +387,7 @@ public class ConsignShopService {
 
     public List<ConsignItem> getItemCanKiGui(Player pl) {
         List<ConsignItem> its = new ArrayList<>();
-        ConsignShopManager.gI().listItem.stream().filter((it) -> (it != null && it.player_sell == pl.id))
+        ConsignShopManager.gI().getItemsSnapshot().stream().filter((it) -> (it != null && it.player_sell == pl.id))
                 .forEachOrdered((it) -> {
                     its.add(it);
                 });
@@ -382,7 +404,8 @@ public class ConsignShopService {
 
     public boolean itemCanConsign(Item it) {
         if (it != null && it.template != null) {
-            // Chặn tuyệt đối vật phẩm có Option 30 (Không thể giao dịch) trước mọi kiểm tra khác
+            // Chặn tuyệt đối vật phẩm có Option 30 (Không thể giao dịch) trước mọi kiểm tra
+            // khác
             if (it.isHaveOption(30)) {
                 return false;
             }
@@ -621,14 +644,32 @@ public class ConsignShopService {
                 // Subtract item from player's inventory
                 InventoryService.gI().subQuantityItemsBag(pl, it, quantity);
                 InventoryService.gI().sendItemBags(pl);
-                database.daos.PlayerDAO.updatePlayerAsync(pl);
 
                 // GIẢI PHÓNG GLOBAL LOCK NGAY LẬP TỨC để các người chơi khác không bị chặn
                 manager.unlockItems();
                 lockHeld = false;
 
-                // Đẩy ghi DB bất đồng bộ qua Virtual Thread (không block Netty)
-                manager.insertItemAsync(newConsignItem);
+                // Ghi đồng bộ shop_ky_gui + player snapshot trong 1 JDBC transaction
+                final String optionsJson = manager.serializeItemOptions(newConsignItem);
+                manager.executeAtomicTransactionAsync(newConsignItem.id, "consign-insert-" + newConsignItem.id, con -> {
+                    String sql = "INSERT INTO `shop_ky_gui`(`id`, `player_id`, `tab`, `item_id`, `gold`, `gem`, `quantity`, `itemOption`, `isUpTop`, `isBuy`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+                    try (PreparedStatement ps = con.prepareStatement(sql)) {
+                        ps.setInt(1, newConsignItem.id);
+                        ps.setInt(2, newConsignItem.player_sell);
+                        ps.setByte(3, newConsignItem.tab);
+                        ps.setInt(4, newConsignItem.itemId);
+                        ps.setInt(5, newConsignItem.goldSell);
+                        ps.setInt(6, newConsignItem.gemSell);
+                        ps.setInt(7, newConsignItem.quantity);
+                        ps.setString(8, optionsJson);
+                        ps.setByte(9, newConsignItem.isUpTop);
+                        ps.setBoolean(10, newConsignItem.isBuy);
+                        ps.executeUpdate();
+                    }
+                }, () -> {
+                    newConsignItem.persistedInDb = true;
+                    newConsignItem.dirty = false;
+                }, () -> manager.removeItem(newConsignItem), pl);
 
                 Service.gI().sendThongBao(pl, "Ký gửi vật phẩm thành công!");
                 openShopKyGui(pl);

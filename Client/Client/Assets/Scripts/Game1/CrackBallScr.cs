@@ -816,7 +816,6 @@ namespace Game1
     					if (isCallStop)
     					{
     						stopAutoCrackBall();
-    						Thread.ResetAbort();
     						break;
     					}
     					if (step == 5)

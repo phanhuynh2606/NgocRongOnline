@@ -397,6 +397,7 @@ public class ServerManager {
 
         try {
             Logger.log("Saving consign shop...");
+            ConsignShopManager.gI().awaitPendingDbWrites(15_000L);
             ConsignShopManager.gI().save();
             EventDAO.save();
         } catch (Exception e) {
@@ -460,6 +461,10 @@ public class ServerManager {
             }
 
             try {
+                // Đảm bảo toàn bộ exit-save & consign transaction hoàn tất trước khi save cuối và đóng HikariCP
+                Client.gI().awaitPendingSaves(30_000L);
+                database.daos.PlayerDAO.awaitPendingSaves(30_000L);
+                ConsignShopManager.gI().awaitPendingDbWrites(15_000L);
                 ConsignShopManager.gI().save();
                 EventDAO.save();
                 ClanService.gI().close();
@@ -474,6 +479,7 @@ public class ServerManager {
                 scheduledExecutorService.shutdown();
             }
             try {
+                Client.gI().awaitPendingSaves(10_000L);
                 AlyraManager.close();
             } catch (Exception ignored) {
             }

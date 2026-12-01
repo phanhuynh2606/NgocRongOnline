@@ -46,21 +46,23 @@ import utils.SkillUtil;
 
 public class NpcFactory {
 
-    public static final java.util.Map<Long, Object> PLAYERID_OBJECT = new HashMap<>();
+    public static final java.util.Map<Long, Object> PLAYERID_OBJECT = new java.util.concurrent.ConcurrentHashMap<>();
 
     public static Npc createNPC(int mapId, int status, int cx, int cy, int tempId) {
         int avatar = Manager.NPC_TEMPLATES.get(tempId).avatar;
         try {
             return switch (tempId) {
-             //   case ConstNpc.SHOP_NEW -> new ShopNew(mapId, status, cx, cy, tempId, avatar);
+                // case ConstNpc.SHOP_NEW -> new ShopNew(mapId, status, cx, cy, tempId, avatar);
                 case ConstNpc.HUNG_VUONG -> new HungVuong(mapId, status, cx, cy, tempId, avatar);
-//                case ConstNpc.DUONG_TANG -> new DuongTang(mapId, status, cx, cy, tempId, avatar);
-//                case ConstNpc.NGO_KHONG -> new NgoKhong(mapId, status, cx, cy, tempId, avatar);
+                // case ConstNpc.DUONG_TANG -> new DuongTang(mapId, status, cx, cy, tempId,
+                // avatar);
+                // case ConstNpc.NGO_KHONG -> new NgoKhong(mapId, status, cx, cy, tempId,
+                // avatar);
                 // case ConstNpc.CAY_THONG ->
                 // new CayThong(mapId, status, cx, cy, tempId, avatar);
-//                case ConstNpc.TORI_BOT -> new ToriBot(mapId, status, cx, cy, tempId, avatar);
+                // case ConstNpc.TORI_BOT -> new ToriBot(mapId, status, cx, cy, tempId, avatar);
                 case ConstNpc.GHI_DANH -> new GhiDanh(mapId, status, cx, cy, tempId, avatar);
-//                case ConstNpc.CHI_CHI -> new ChiChi(mapId, status, cx, cy, tempId, avatar);
+                // case ConstNpc.CHI_CHI -> new ChiChi(mapId, status, cx, cy, tempId, avatar);
                 case ConstNpc.TRONG_TAI -> new TrongTai(mapId, status, cx, cy, tempId, avatar);
                 case ConstNpc.POTAGE -> new Potage(mapId, status, cx, cy, tempId, avatar);
                 case ConstNpc.MR_POPO -> new MrPoPo(mapId, status, cx, cy, tempId, avatar);
@@ -85,7 +87,7 @@ public class NpcFactory {
                 case ConstNpc.CALICK -> new Calick(mapId, status, cx, cy, tempId, avatar);
                 case ConstNpc.JACO -> new Jaco(mapId, status, cx, cy, tempId, avatar);
                 case ConstNpc.THUONG_DE -> new ThuongDe(mapId, status, cx, cy, tempId, avatar);
-//                case ConstNpc.VADOS -> new Vados(mapId, status, cx, cy, tempId, avatar);
+                // case ConstNpc.VADOS -> new Vados(mapId, status, cx, cy, tempId, avatar);
                 case ConstNpc.THAN_VU_TRU -> new ThanVuTru(mapId, status, cx, cy, tempId, avatar);
                 case ConstNpc.KIBIT -> new Kibit(mapId, status, cx, cy, tempId, avatar);
                 case ConstNpc.OSIN -> new Osin(mapId, status, cx, cy, tempId, avatar);
@@ -206,11 +208,13 @@ public class NpcFactory {
                             Service.gI().Send_Caitrang(player);
                             if (player.isDisplayCaiTrangHapThe) {
                                 boolean hasCaiTrang = player.inventory != null && player.inventory.itemsBody != null
-                                        && player.inventory.itemsBody.size() > 5 && player.inventory.itemsBody.get(5).isNotNullItem();
+                                        && player.inventory.itemsBody.size() > 5
+                                        && player.inventory.itemsBody.get(5).isNotNullItem();
                                 if (hasCaiTrang) {
                                     Service.gI().sendThongBao(player, "Đã bật hiển thị Cải trang khi hợp thể");
                                 } else {
-                                    Service.gI().sendThongBao(player, "Đã bật hiển thị Cải trang (Hãy mặc Cải trang để hiển thị)");
+                                    Service.gI().sendThongBao(player,
+                                            "Đã bật hiển thị Cải trang (Hãy mặc Cải trang để hiển thị)");
                                 }
                             } else {
                                 Service.gI().sendThongBao(player, "Đã bật hiển thị hình dạng Hợp thể");
@@ -218,13 +222,13 @@ public class NpcFactory {
                         }
                     }
                     case ConstNpc.CONFIRM_CHANGE_PET -> {
-                    if (select == 0) {
-                        services.func.UseItem.gI().changePet(player, null);
+                        if (select == 0) {
+                            services.func.UseItem.gI().changePet(player, null);
+                        }
+                        player.isConfirmingChangePet = false;
+                        player.itemToConfirmChangePet = null;
+                        break;
                     }
-                    player.isConfirmingChangePet = false;
-                    player.itemToConfirmChangePet = null;
-                    break;
-                }
                     case ConstNpc.MAKE_MATCH_PVP -> {
                         if (Maintenance.isRunning) {
                         }
@@ -245,22 +249,22 @@ public class NpcFactory {
                         }
                     }
                     case ConstNpc.CONFIRM_BUY_INSPECT_ITEM -> {
-                    if (select == 0) { // Người chơi chọn "Đồng ý"
-                        try {
-                            // Lấy lại thông tin người bán và vật phẩm đã lưu trong PLAYERID_OBJECT
-                            Object[] data = (Object[]) PLAYERID_OBJECT.get(player.id);
-                            Player seller = (Player) data[0];
-                            Item itemToBuy = (Item) data[1];
+                        if (select == 0) { // Người chơi chọn "Đồng ý"
+                            try {
+                                // Lấy lại thông tin người bán và vật phẩm đã lưu trong PLAYERID_OBJECT
+                                Object[] data = (Object[]) PLAYERID_OBJECT.get(player.id);
+                                Player seller = (Player) data[0];
+                                Item itemToBuy = (Item) data[1];
 
-                            // Gọi hàm xử lý mua hàng
-                            MuaCtService.gI().handlePurchase(player, seller, itemToBuy);
-                        } catch (Exception e) {
-                            Service.gI().sendThongBao(player, "Giao dịch đã hết hạn hoặc có lỗi xảy ra.");
+                                // Gọi hàm xử lý mua hàng
+                                MuaCtService.gI().handlePurchase(player, seller, itemToBuy);
+                            } catch (Exception e) {
+                                Service.gI().sendThongBao(player, "Giao dịch đã hết hạn hoặc có lỗi xảy ra.");
+                            }
                         }
-                    }
-                    // Xóa đối tượng tạm sau khi xử lý xong
-                    PLAYERID_OBJECT.remove(player.id);
-                    break;
+                        // Xóa đối tượng tạm sau khi xử lý xong
+                        PLAYERID_OBJECT.remove(player.id);
+                        break;
                     }
 
                     case ConstNpc.CHE_TAO_HOP_QUA_NHE_NHANG -> {
@@ -494,15 +498,19 @@ public class NpcFactory {
 
                                     // BẮT BUỘC KIỂM TRA SỐ DƯ CẢ 2 BÊN TRÁNH IN TIỀN TỪ SỐ ÂM
                                     if (pl.inventory.gold < betGold) {
-                                        Service.gI().sendThongBao(player, pl.name + " không đủ " + Util.format(betGold) + " vàng để cá cược!");
-                                        Service.gI().sendThongBao(pl, "Bạn không đủ " + Util.format(betGold) + " vàng để cá cược!");
+                                        Service.gI().sendThongBao(player,
+                                                pl.name + " không đủ " + Util.format(betGold) + " vàng để cá cược!");
+                                        Service.gI().sendThongBao(pl,
+                                                "Bạn không đủ " + Util.format(betGold) + " vàng để cá cược!");
                                         pl.idMark.setOtt(-1);
                                         PLAYERID_OBJECT.remove(player.id);
                                         return;
                                     }
                                     if (player.inventory.gold < betGold) {
-                                        Service.gI().sendThongBao(player, "Bạn không đủ " + Util.format(betGold) + " vàng để cá cược!");
-                                        Service.gI().sendThongBao(pl, player.name + " không đủ " + Util.format(betGold) + " vàng để cá cược!");
+                                        Service.gI().sendThongBao(player,
+                                                "Bạn không đủ " + Util.format(betGold) + " vàng để cá cược!");
+                                        Service.gI().sendThongBao(pl, player.name + " không đủ " + Util.format(betGold)
+                                                + " vàng để cá cược!");
                                         pl.idMark.setOtt(-1);
                                         PLAYERID_OBJECT.remove(player.id);
                                         return;
@@ -518,17 +526,21 @@ public class NpcFactory {
                                     if (slp1 == slp2) {
                                         Service.gI().sendThongBao(pl, "Hòa!");
                                         Service.gI().sendThongBao(player, "Hòa!");
-                                    } else if ((slp1 == 0 && slp2 == 2) || (slp1 == 1 && slp2 == 0) || (slp1 == 2 && slp2 == 1)) {
+                                    } else if ((slp1 == 0 && slp2 == 2) || (slp1 == 1 && slp2 == 0)
+                                            || (slp1 == 2 && slp2 == 1)) {
                                         // pl Thắng, player Thua
                                         player.inventory.subGold(betGold);
                                         pl.inventory.addGold(rewardGold);
-                                        Service.gI().sendThongBao(pl, "Thắng! Nhận được " + Util.format(rewardGold) + " vàng");
-                                        Service.gI().sendThongBao(player, "Thua! Bị trừ " + Util.format(betGold) + " vàng");
+                                        Service.gI().sendThongBao(pl,
+                                                "Thắng! Nhận được " + Util.format(rewardGold) + " vàng");
+                                        Service.gI().sendThongBao(player,
+                                                "Thua! Bị trừ " + Util.format(betGold) + " vàng");
                                     } else {
                                         // player Thắng, pl Thua
                                         pl.inventory.subGold(betGold);
                                         player.inventory.addGold(rewardGold);
-                                        Service.gI().sendThongBao(player, "Thắng! Nhận được " + Util.format(rewardGold) + " vàng");
+                                        Service.gI().sendThongBao(player,
+                                                "Thắng! Nhận được " + Util.format(rewardGold) + " vàng");
                                         Service.gI().sendThongBao(pl, "Thua! Bị trừ " + Util.format(betGold) + " vàng");
                                     }
                                     Service.gI().sendMoney(pl);
@@ -749,7 +761,8 @@ public class NpcFactory {
                             case 0 -> ItemService.gI().settltd(player);
                             case 1 -> ItemService.gI().settlnm(player);
                             case 2 -> ItemService.gI().settlxd(player);
-                            default -> {}
+                            default -> {
+                            }
                         }
                     }
 
@@ -759,11 +772,12 @@ public class NpcFactory {
                                     player.zone.map.mapIdNextMabu((short) player.zone.map.mapId), -1, -1, 100);
                         }
                     }
-                      case ConstNpc.UP_TOP_ITEM -> {
+                    case ConstNpc.UP_TOP_ITEM -> {
                         if (select == 0) {
                             if (player.idMark != null && player.idMark.getIdItemUpTop() != -1) {
                                 if (player.inventory.gem >= 5) {
-                                    ConsignItem it = ConsignShopManager.gI().getItemById(player.idMark.getIdItemUpTop());
+                                    ConsignItem it = ConsignShopManager.gI()
+                                            .getItemById(player.idMark.getIdItemUpTop());
                                     if (it == null || it.isBuy) {
                                         Service.gI().sendThongBao(player, "Vật phẩm không tồn tại hoặc đã được bán");
                                         return;
@@ -810,7 +824,8 @@ public class NpcFactory {
                                             player.BoughtSkills.add((int) player.hocKyNang.ItemTemplateSkillId);
                                             player.nPoint.tiemNangUp(-player.hocKyNang.PotentialLearn);
                                             Service.gI().point(player);
-                                            Service.gI().sendThongBao(player, "Học thành công " + curSkill.template.name + " cấp " + level + "!");
+                                            Service.gI().sendThongBao(player,
+                                                    "Học thành công " + curSkill.template.name + " cấp " + level + "!");
                                         } else {
                                             Skill skillNeed = SkillUtil.createSkill(SkillUtil.getTempSkillSkillByItemID(
                                                     player.hocKyNang.ItemTemplateSkillId), level);
@@ -821,7 +836,8 @@ public class NpcFactory {
                                         if (curSkill.point + 1 == level) {
                                             curSkill = SkillUtil.createSkill(SkillUtil.getTempSkillSkillByItemID(
                                                     player.hocKyNang.ItemTemplateSkillId), level);
-                                            // utils.Logger.log(String.valueOf(curSkill.template.name + " - " + curSkill.point) + "\n");
+                                            // utils.Logger.log(String.valueOf(curSkill.template.name + " - " +
+                                            // curSkill.point) + "\n");
                                             SkillUtil.setSkill(player, curSkill);
                                             msg = Service.gI().messageSubCommand((byte) 62);
                                             msg.writer().writeShort(curSkill.skillId);
@@ -831,7 +847,8 @@ public class NpcFactory {
                                             player.BoughtSkills.add((int) player.hocKyNang.ItemTemplateSkillId);
                                             player.nPoint.tiemNangUp(-player.hocKyNang.PotentialLearn);
                                             Service.gI().point(player);
-                                            Service.gI().sendThongBao(player, "Học thành công " + curSkill.template.name + " cấp " + level + "!");
+                                            Service.gI().sendThongBao(player,
+                                                    "Học thành công " + curSkill.template.name + " cấp " + level + "!");
                                         } else {
                                             Service.gI().sendThongBao(player, "Vui lòng học " + curSkill.template.name
                                                     + " cấp " + (curSkill.point + 1) + " trước!");
@@ -844,13 +861,14 @@ public class NpcFactory {
                         }
                     }
 
-                 case ConstNpc.REVENGE -> {
-                 if (select == 0) {
-                 PVPService.gI().acceptRevenge(player);
-                 }
-                 }
-            }}
+                    case ConstNpc.REVENGE -> {
+                        if (select == 0) {
+                            PVPService.gI().acceptRevenge(player);
+                        }
+                    }
+                }
+            }
         };
-        }
+    }
 
 }

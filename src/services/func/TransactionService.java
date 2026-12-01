@@ -67,6 +67,10 @@ public class TransactionService implements Runnable {
                         Service.gI().sendThongBaoResetWait(pl, "Không thể giao dịch với chính mình!");
                         break;
                     }
+                    if (pl.zone == null) {
+                        Service.gI().sendThongBaoResetWait(pl, "Không thể giao dịch lúc này!");
+                        break;
+                    }
                     plMap = pl.zone.getPlayerInMap(playerId);
                     if (plMap != null && plMap.isPl() && plMap != pl && plMap.id != pl.id) {
                         if (plMap.tradeWVP || pl.isTrade || plMap.isTrade) {
@@ -145,7 +149,9 @@ public class TransactionService implements Runnable {
                     break;
                 case LOCK_TRADE:
                     if (Maintenance.isRunning) {
-                        trade.cancelTrade();
+                        if (trade != null) {
+                            trade.cancelTrade();
+                        }
                         break;
                     }
                     if (trade != null) {
@@ -154,7 +160,9 @@ public class TransactionService implements Runnable {
                     break;
                 case ACCEPT:
                     if (Maintenance.isRunning) {
-                        trade.cancelTrade();
+                        if (trade != null) {
+                            trade.cancelTrade();
+                        }
                         break;
                     }
                     if (trade != null) {

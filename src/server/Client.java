@@ -39,6 +39,41 @@ public class Client implements Runnable {
     private final ConcurrentHashMap<String, Player> playersByName = new ConcurrentHashMap<>();
 
     private final List<Player> players = new CopyOnWriteArrayList<>();
+    private final java.util.concurrent.atomic.AtomicInteger pendingExitSaves = new java.util.concurrent.atomic.AtomicInteger(0);
+    private final Object exitSaveLock = new Object();
+
+    private void registerExitSave() {
+        pendingExitSaves.incrementAndGet();
+    }
+
+    private void unregisterExitSave() {
+        if (pendingExitSaves.decrementAndGet() <= 0) {
+            synchronized (exitSaveLock) {
+                exitSaveLock.notifyAll();
+            }
+        }
+    }
+
+    public boolean awaitPendingSaves(long timeoutMs) {
+        long deadline = System.currentTimeMillis() + Math.max(0L, timeoutMs);
+        synchronized (exitSaveLock) {
+            while (pendingExitSaves.get() > 0) {
+                long remaining = deadline - System.currentTimeMillis();
+                if (remaining <= 0) {
+                    Logger.warning("[Client] Timeout waiting for " + pendingExitSaves.get() + " pending exit saves.");
+                    return false;
+                }
+                try {
+                    exitSaveLock.wait(Math.min(remaining, 250L));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+        }
+        long remaining = Math.max(0L, deadline - System.currentTimeMillis());
+        return PlayerDAO.awaitPendingSaves(remaining);
+    }
 
     public List<Player> getPlayers() {
         return this.players;
@@ -182,15 +217,23 @@ public class Client implements Runnable {
             Logger.error("Lỗi cleanup player " + player.name);
         }
 
-        // 3. Lưu dữ liệu bất đồng bộ qua Virtual Thread
-        Thread.ofVirtual().name("player-exit-save-" + player.name).start(() -> {
+        // 3. Lưu dữ liệu bất đồng bộ qua Virtual Thread (được theo dõi để chờ hoàn tất khi shutdown)
+        final long playerId = player.id;
+        final String playerName = player.name;
+        registerExitSave();
+        Thread.ofVirtual().name("player-exit-save-" + playerName).start(() -> {
             try {
                 PlayerDAO.updatePlayer(player);
             } catch (Exception e) {
-                Logger.logException(Client.class, e, "Lỗi lưu data player " + player.name);
+                Logger.logException(Client.class, e, "Lỗi lưu data player " + playerName);
             } finally {
-                if (player != null) {
-                    player.dispose();
+                try {
+                    if (player != null) {
+                        player.dispose();
+                    }
+                } finally {
+                    PlayerDAO.cleanupSaveLock(playerId);
+                    unregisterExitSave();
                 }
             }
         });
@@ -229,8 +272,9 @@ public class Client implements Runnable {
                 // Dọn dẹp hàng đợi Võ Đài Liên Server Whis Arena nếu có
                 models.tournament.whis_arena.WhisArenaService.gI().getReadyPlayerIds().remove(player.id);
 
-                // Dọn dẹp tick telemetry của player chống rò rỉ RAM dài hạn
+                // Dọn dẹp tick telemetry và lịch sử filter của player chống rò rỉ RAM dài hạn
                 telemetry.TrajectoryLogger.gI().removePlayerTick(player.id);
+                telemetry.AntiMacroFilter.gI().removePlayer(player.id);
             }
         } catch (Exception e) {
             Logger.logException(Client.class, e, "Error in player disconnect cleanup: " + player.name);
@@ -294,6 +338,7 @@ public class Client implements Runnable {
     }
 
     private void updateLastLogoutTime(MySession session) {
+        registerExitSave();
         CompletableFuture.runAsync(() -> {
             try {
                 AlyraManager.executeUpdate(
@@ -304,6 +349,8 @@ public class Client implements Runnable {
                 Logger.logException(Client.class, e, "Error updating last_time_logout for user: " + session.userId);
             } catch (Exception ex) {
                 java.util.logging.Logger.getLogger(Client.class.getName()).log(Level.SEVERE, null, ex);
+            } finally {
+                unregisterExitSave();
             }
         });
     }
@@ -357,6 +404,9 @@ public class Client implements Runnable {
             playersById.clear();
             playersByUserId.clear();
             playersByName.clear();
+
+            // Chờ các tác vụ lưu player khi thoát hoàn tất trước khi đóng DB pool
+            awaitPendingSaves(30_000L);
 
         } catch (InterruptedException e) {
             Logger.logException(Client.class, e, "Interrupted during shutdown");

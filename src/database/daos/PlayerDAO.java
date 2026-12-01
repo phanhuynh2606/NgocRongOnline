@@ -18,6 +18,9 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
 import java.util.logging.Level;
 import models.Template;
 import org.json.simple.JSONArray;
@@ -371,23 +374,80 @@ public class PlayerDAO {
         }
     }
 
+    private static final ConcurrentHashMap<Long, ReentrantLock> PLAYER_SAVE_LOCKS = new ConcurrentHashMap<>();
+    private static final AtomicInteger PENDING_ASYNC_SAVES = new AtomicInteger(0);
+    private static final Object PENDING_SAVES_LOCK = new Object();
+
+    public static ReentrantLock getSaveLock(long playerId) {
+        return PLAYER_SAVE_LOCKS.computeIfAbsent(playerId, id -> new ReentrantLock());
+    }
+
+    public static void cleanupSaveLock(long playerId) {
+        // Giữ lock ổn định trong map tránh race giữa thread vừa getSaveLock() và thread xóa lock
+    }
+
+    public static void registerPendingSave() {
+        PENDING_ASYNC_SAVES.incrementAndGet();
+    }
+
+    public static void unregisterPendingSave() {
+        if (PENDING_ASYNC_SAVES.decrementAndGet() <= 0) {
+            synchronized (PENDING_SAVES_LOCK) {
+                PENDING_SAVES_LOCK.notifyAll();
+            }
+        }
+    }
+
+    public static boolean awaitPendingSaves(long timeoutMs) {
+        long deadline = System.currentTimeMillis() + Math.max(0L, timeoutMs);
+        synchronized (PENDING_SAVES_LOCK) {
+            while (PENDING_ASYNC_SAVES.get() > 0) {
+                long remaining = deadline - System.currentTimeMillis();
+                if (remaining <= 0) {
+                    return false;
+                }
+                try {
+                    PENDING_SAVES_LOCK.wait(Math.min(remaining, 250L));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return false;
+                }
+            }
+            return true;
+        }
+    }
+
     public static void updatePlayerAsync(Player player) {
-        Thread.ofVirtual().name("db-player-save").start(() -> {
+        PlayerSaveSnapshot snapshot = extractSnapshot(player);
+        if (snapshot == null) {
+            return;
+        }
+        registerPendingSave();
+        Thread.ofVirtual().name("db-player-save-" + snapshot.playerId).start(() -> {
             try {
-                updatePlayer(player);
+                persistSnapshot(snapshot);
             } catch (Exception e) {
                 Logger.logException(PlayerDAO.class, e,
-                        "Lỗi updatePlayerAsync: " + (player != null ? player.name : "null"));
+                        "Lỗi updatePlayerAsync: " + snapshot.playerName);
+            } finally {
+                unregisterPendingSave();
             }
         });
     }
 
     public static void updatePlayersInTransactionAsync(Player... players) {
+        List<PlayerSaveSnapshot> snapshots = extractSnapshots(players);
+        if (snapshots.isEmpty()) {
+            return;
+        }
+        registerPendingSave();
         Thread.ofVirtual().name("db-trade-save").start(() -> {
             try {
-                updatePlayersInTransaction(players);
+                persistSnapshotsInTransaction(snapshots);
             } catch (Exception e) {
                 Logger.logException(PlayerDAO.class, e, "Lỗi updatePlayersInTransactionAsync");
+            } finally {
+                unregisterPendingSave();
             }
         });
     }
@@ -408,19 +468,21 @@ public class PlayerDAO {
         public final long playerId;
         public final String playerName;
         public final boolean isOffline;
+        public final long saveSeq;
         public final Object[] params;
 
-        public PlayerSaveSnapshot(Player player, long playerId, String playerName, boolean isOffline, Object[] params) {
+        public PlayerSaveSnapshot(Player player, long playerId, String playerName, boolean isOffline, long saveSeq, Object[] params) {
             this.player = player;
             this.playerId = playerId;
             this.playerName = playerName;
             this.isOffline = isOffline;
+            this.saveSeq = saveSeq;
             this.params = params;
         }
     }
 
     public static PlayerSaveSnapshot extractSnapshot(Player player) {
-        if (player == null || player.idMark == null || !player.idMark.isLoadedAllDataPlayer()) {
+        if (player == null || player.disposed || player.idMark == null || !player.idMark.isLoadedAllDataPlayer()) {
             return null;
         }
 
@@ -430,6 +492,9 @@ public class PlayerDAO {
         }
 
         synchronized (player) {
+            if (player.disposed || player.inventory == null) {
+                return null;
+            }
             try {
                 JSONArray dataArray = new JSONArray();
 
@@ -1170,7 +1235,8 @@ public class PlayerDAO {
                         sHocKyNang, boughtSkills, player.arenaWins, player.luckySpins, player.id
                 };
 
-                return new PlayerSaveSnapshot(player, player.id, player.name, player.isOffline, params);
+                long seq = player.saveSeqCounter.incrementAndGet();
+                return new PlayerSaveSnapshot(player, player.id, player.name, player.isOffline, seq, params);
 
             } catch (Exception e) {
                 Logger.logException(PlayerDAO.class, e, "Lỗi extractSnapshot player " + player.name);
@@ -1179,46 +1245,11 @@ public class PlayerDAO {
         }
     }
 
-    public static void updatePlayer(Player player) {
-        PlayerSaveSnapshot snapshot = extractSnapshot(player);
-        if (snapshot == null) {
-            return;
-        }
-
-        int currentHash = java.util.Arrays.deepHashCode(snapshot.params);
-        if (!snapshot.isOffline && player != null && player.lastSaveHash != 0 && player.lastSaveHash == currentHash) {
-            return;
-        }
-
-        long st = System.currentTimeMillis();
-        try {
-            // Thực thi ghi JDBC hoàn toàn ở BÊN NGOÀI synchronized(player)
-            AlyraManager.executeUpdate(QUERY_UPDATE_PLAYER, snapshot.params);
-            if (player != null) {
-                player.lastSaveHash = currentHash;
-            }
-
-            if (snapshot.isOffline) {
-                Logger.log(Logger.PURPLE, TimeUtil.getCurrHour() + "h" + TimeUtil.getCurrMin() + "m: Player OFFLINE "
-                        + snapshot.playerName + " updated successfully! " + (System.currentTimeMillis() - st) + "ms\n");
-                if (snapshot.player != null) {
-                    snapshot.player.dispose();
-                }
-            } else {
-                Logger.success(TimeUtil.getCurrHour() + "h" + TimeUtil.getCurrMin() + "m: Player " + snapshot.playerName
-                        + " saved successfully! " + (System.currentTimeMillis() - st) + "ms\n");
-            }
-        } catch (Exception e) {
-            Logger.logException(PlayerDAO.class, e, "Lỗi save player " + snapshot.playerName);
-        }
-    }
-
-    public static boolean updatePlayersInTransaction(Player... players) {
-        if (players == null || players.length == 0) {
-            return false;
-        }
-
+    public static List<PlayerSaveSnapshot> extractSnapshots(Player... players) {
         List<PlayerSaveSnapshot> snapshots = new ArrayList<>();
+        if (players == null) {
+            return snapshots;
+        }
         for (Player p : players) {
             if (p != null) {
                 PlayerSaveSnapshot snap = extractSnapshot(p);
@@ -1227,45 +1258,155 @@ public class PlayerDAO {
                 }
             }
         }
+        return snapshots;
+    }
 
-        if (snapshots.isEmpty()) {
+    public static boolean isStaleSnapshot(PlayerSaveSnapshot snapshot) {
+        return snapshot != null && snapshot.player != null && !snapshot.isOffline
+                && snapshot.saveSeq < snapshot.player.lastCommittedSaveSeq.get();
+    }
+
+    public static void markSnapshotCommitted(PlayerSaveSnapshot snapshot) {
+        if (snapshot != null && snapshot.player != null) {
+            snapshot.player.lastSaveHash = java.util.Arrays.deepHashCode(snapshot.params);
+            snapshot.player.lastCommittedSaveSeq.accumulateAndGet(snapshot.saveSeq, Math::max);
+        }
+    }
+
+    /**
+     * Ghi snapshot trong một Connection/Transaction có sẵn (caller chịu trách nhiệm commit/rollback và lock thứ tự).
+     * LƯU Ý: Chỉ gọi markSnapshotCommitted() SAU KHI con.commit() thành công.
+     */
+    public static boolean persistSnapshotOnConnection(Connection con, PlayerSaveSnapshot snapshot) throws SQLException {
+        if (con == null || snapshot == null || isStaleSnapshot(snapshot)) {
+            return false;
+        }
+        try (PreparedStatement ps = con.prepareStatement(QUERY_UPDATE_PLAYER)) {
+            for (int i = 0; i < snapshot.params.length; i++) {
+                ps.setObject(i + 1, snapshot.params[i]);
+            }
+            ps.executeUpdate();
+        }
+        return true;
+    }
+
+    public static void persistSnapshot(PlayerSaveSnapshot snapshot) {
+        if (snapshot == null) {
+            return;
+        }
+        ReentrantLock saveLock = getSaveLock(snapshot.playerId);
+        saveLock.lock();
+        try {
+            if (snapshot.player != null && !snapshot.isOffline
+                    && snapshot.saveSeq < snapshot.player.lastCommittedSaveSeq.get()) {
+                return;
+            }
+            int currentHash = java.util.Arrays.deepHashCode(snapshot.params);
+            if (!snapshot.isOffline && snapshot.player != null && snapshot.player.lastSaveHash != 0
+                    && snapshot.player.lastSaveHash == currentHash) {
+                snapshot.player.lastCommittedSaveSeq.accumulateAndGet(snapshot.saveSeq, Math::max);
+                return;
+            }
+
+            long st = System.currentTimeMillis();
+            try {
+                // Thực thi ghi JDBC hoàn toàn ở BÊN NGOÀI synchronized(player)
+                AlyraManager.executeUpdate(QUERY_UPDATE_PLAYER, snapshot.params);
+                if (snapshot.player != null) {
+                    snapshot.player.lastSaveHash = currentHash;
+                    snapshot.player.lastCommittedSaveSeq.accumulateAndGet(snapshot.saveSeq, Math::max);
+                }
+
+                if (snapshot.isOffline) {
+                    Logger.log(Logger.PURPLE, TimeUtil.getCurrHour() + "h" + TimeUtil.getCurrMin() + "m: Player OFFLINE "
+                            + snapshot.playerName + " updated successfully! " + (System.currentTimeMillis() - st) + "ms\n");
+                    if (snapshot.player != null) {
+                        snapshot.player.dispose();
+                    }
+                } else {
+                    Logger.success(TimeUtil.getCurrHour() + "h" + TimeUtil.getCurrMin() + "m: Player " + snapshot.playerName
+                            + " saved successfully! " + (System.currentTimeMillis() - st) + "ms\n");
+                }
+            } catch (Exception e) {
+                Logger.logException(PlayerDAO.class, e, "Lỗi save player " + snapshot.playerName);
+            }
+        } finally {
+            saveLock.unlock();
+        }
+    }
+
+    public static void updatePlayer(Player player) {
+        persistSnapshot(extractSnapshot(player));
+    }
+
+    public static boolean updatePlayersInTransaction(Player... players) {
+        return persistSnapshotsInTransaction(extractSnapshots(players));
+    }
+
+    public static boolean persistSnapshotsInTransaction(List<PlayerSaveSnapshot> snapshots) {
+        if (snapshots == null || snapshots.isEmpty()) {
             return false;
         }
 
-        try (Connection con = AlyraManager.getConnection();
-             PreparedStatement ps = con.prepareStatement(QUERY_UPDATE_PLAYER)) {
-            con.setAutoCommit(false);
-            try {
-                for (PlayerSaveSnapshot snap : snapshots) {
-                    for (int i = 0; i < snap.params.length; i++) {
-                        ps.setObject(i + 1, snap.params[i]);
-                    }
-                    ps.executeUpdate();
-                    if (snap.player != null) {
-                        snap.player.lastSaveHash = java.util.Arrays.deepHashCode(snap.params);
-                    }
-                }
-
-                con.commit();
-                con.setAutoCommit(true);
-
-                for (PlayerSaveSnapshot snap : snapshots) {
-                    if (snap.isOffline && snap.player != null) {
-                        snap.player.dispose();
-                    }
-                }
-                return true;
-            } catch (Exception e) {
+        // Khóa theo thứ tự playerId tăng dần tránh deadlock khi nhiều giao dịch cùng lúc
+        List<Long> lockIds = snapshots.stream()
+                .map(s -> s.playerId)
+                .distinct()
+                .sorted()
+                .toList();
+        List<ReentrantLock> acquiredLocks = new ArrayList<>(lockIds.size());
+        for (Long id : lockIds) {
+            ReentrantLock lock = getSaveLock(id);
+            lock.lock();
+            acquiredLocks.add(lock);
+        }
+        try {
+            try (Connection con = AlyraManager.getConnection();
+                 PreparedStatement ps = con.prepareStatement(QUERY_UPDATE_PLAYER)) {
+                con.setAutoCommit(false);
                 try {
-                    con.rollback();
-                } catch (SQLException ignored) {
+                    List<PlayerSaveSnapshot> executed = new ArrayList<>(snapshots.size());
+                    for (PlayerSaveSnapshot snap : snapshots) {
+                        if (isStaleSnapshot(snap)) {
+                            continue;
+                        }
+                        for (int i = 0; i < snap.params.length; i++) {
+                            ps.setObject(i + 1, snap.params[i]);
+                        }
+                        ps.executeUpdate();
+                        executed.add(snap);
+                    }
+
+                    con.commit();
+                    con.setAutoCommit(true);
+
+                    // Chỉ cập nhật lastSaveHash / lastCommittedSaveSeq SAU KHI commit thành công
+                    for (PlayerSaveSnapshot snap : executed) {
+                        markSnapshotCommitted(snap);
+                    }
+
+                    for (PlayerSaveSnapshot snap : snapshots) {
+                        if (snap.isOffline && snap.player != null) {
+                            snap.player.dispose();
+                        }
+                    }
+                    return true;
+                } catch (Exception e) {
+                    try {
+                        con.rollback();
+                    } catch (SQLException ignored) {
+                    }
+                    Logger.logException(PlayerDAO.class, e, "Lỗi updatePlayersInTransaction");
+                    return false;
                 }
-                Logger.logException(PlayerDAO.class, e, "Lỗi updatePlayersInTransaction");
+            } catch (Exception e) {
+                Logger.logException(PlayerDAO.class, e, "Lỗi kết nối database updatePlayersInTransaction");
                 return false;
             }
-        } catch (Exception e) {
-            Logger.logException(PlayerDAO.class, e, "Lỗi kết nối database updatePlayersInTransaction");
-            return false;
+        } finally {
+            for (int i = acquiredLocks.size() - 1; i >= 0; i--) {
+                acquiredLocks.get(i).unlock();
+            }
         }
     }
 

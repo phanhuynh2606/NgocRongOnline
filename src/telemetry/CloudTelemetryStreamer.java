@@ -123,7 +123,8 @@ public class CloudTelemetryStreamer {
                     .whenComplete((resp, throwable) -> {
                         if (throwable != null) {
                             totalCloudUploadFailed.incrementAndGet();
-                            Logger.logException(CloudTelemetryStreamer.class, (Exception) throwable,
+                            Exception ex = (throwable instanceof Exception e) ? e : new RuntimeException(throwable);
+                            Logger.logException(CloudTelemetryStreamer.class, ex,
                                     "[CloudTelemetry] Lỗi kết nối đẩy dữ liệu lên Cloud: " + throwable.getMessage());
                         } else if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
                             totalCloudUploadSuccess.incrementAndGet();

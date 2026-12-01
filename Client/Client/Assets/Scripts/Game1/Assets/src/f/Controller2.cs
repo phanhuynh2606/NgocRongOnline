@@ -959,7 +959,7 @@ namespace Game1.Assets.src.f
 					if (b11 != 0 && b11 == 1)
 					{
 						GameCanvas.loginScr.isLogin2 = false;
-						Service.gI().login(Rms.loadRMSString("acc"), Rms.loadRMSString("pass"), GameMidlet.VERSION, 0);
+						Service.gI().login(Rms.loadRMSString("acc"), Rms.loadRMSPassword("pass"), GameMidlet.VERSION, 0);
 						LoginScr.isLoggingIn = true;
 					}
 					break;

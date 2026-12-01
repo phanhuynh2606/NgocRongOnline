@@ -215,23 +215,26 @@ namespace Game1
     			try
     			{
     				dataInputStream = MyStream.readFile(pathData);
-    				fImages = new int[dataInputStream.readShort()][];
-    				for (int i = 0; i < fImages.Length; i++)
+    				if (dataInputStream != null)
     				{
-    					fImages[i] = new int[4];
-    					fImages[i][0] = dataInputStream.readShort();
-    					fImages[i][1] = dataInputStream.readShort();
-    					fImages[i][2] = dataInputStream.readShort();
-    					fImages[i][3] = dataInputStream.readShort();
-    					setHeight(fImages[i][3]);
+    					fImages = new int[dataInputStream.readShort()][];
+    					for (int i = 0; i < fImages.Length; i++)
+    					{
+    						fImages[i] = new int[4];
+    						fImages[i][0] = dataInputStream.readShort();
+    						fImages[i][1] = dataInputStream.readShort();
+    						fImages[i][2] = dataInputStream.readShort();
+    						fImages[i][3] = dataInputStream.readShort();
+    						setHeight(fImages[i][3]);
+    					}
+    					dataInputStream.close();
     				}
-    				dataInputStream.close();
     			}
     			catch (Exception)
     			{
     				try
     				{
-    					dataInputStream.close();
+    					dataInputStream?.close();
     				}
     				catch (Exception ex)
     				{
@@ -263,7 +266,7 @@ namespace Game1
     			text = "staccato";
     		}
     		this.id = id;
-    		text = "FontSys/x" + mGraphics.zoomLevel + "/" + text;
+    		text = "fontsys/x" + mGraphics.zoomLevel + "/" + text;
     		myFont = (Font)Resources.Load(text);
     		if (id < 25)
     		{
@@ -465,7 +468,7 @@ namespace Game1
     
     	public void drawString(mGraphics g, string st, int x, int y, int align)
     	{
-    		if (mGraphics.zoomLevel == 1)
+    		if (mGraphics.zoomLevel == 1 && imgFont != null && imgFont.texture != null && fImages != null)
     		{
     			int length = st.Length;
     			int num;
@@ -512,7 +515,7 @@ namespace Game1
     
     	public void drawStringBorder(mGraphics g, string st, int x, int y, int align)
     	{
-    		if (mGraphics.zoomLevel == 1)
+    		if (mGraphics.zoomLevel == 1 && imgFont != null && imgFont.texture != null && fImages != null)
     		{
     			drawString(g, st, x, y, align);
     		}
@@ -524,7 +527,7 @@ namespace Game1
     
     	public void drawStringBorder(mGraphics g, string st, int x, int y, int align, mFont font2)
     	{
-    		if (mGraphics.zoomLevel == 1)
+    		if (mGraphics.zoomLevel == 1 && imgFont != null && imgFont.texture != null && fImages != null)
     		{
     			drawString(g, st, x, y, align, font2);
     		}
@@ -536,16 +539,17 @@ namespace Game1
     
     	public void drawStringBd(mGraphics g, string st, int x, int y, int align, mFont font)
     	{
-            setTypePaint(g, st, x, y - 1, align, font.id);
-            setTypePaint(g, st, x, y + 1, align, font.id);
-            setTypePaint(g, st, x + 1, y, align, font.id);
-            setTypePaint(g, st, x - 1, y, align, font.id);
-            setTypePaint(g, st, x, y, align, 0);
+    		sbyte shadowId = (font != null) ? font.id : (sbyte)0;
+    		setTypePaint(g, st, x, y - 1, align, shadowId);
+    		setTypePaint(g, st, x, y + 1, align, shadowId);
+    		setTypePaint(g, st, x + 1, y, align, shadowId);
+    		setTypePaint(g, st, x - 1, y, align, shadowId);
+    		setTypePaint(g, st, x, y, align, 0);
     	}
     
     	public void drawString(mGraphics g, string st, int x, int y, int align, mFont font)
     	{
-    		if (mGraphics.zoomLevel == 1)
+    		if (mGraphics.zoomLevel == 1 && imgFont != null && imgFont.texture != null && fImages != null)
     		{
     			int length = st.Length;
     			int num;
@@ -591,7 +595,8 @@ namespace Game1
     		}
     		else
     		{
-    			setTypePaint(g, st, x, y + 1, align, font.id);
+    			sbyte shadowId = (font != null) ? font.id : (sbyte)0;
+    			setTypePaint(g, st, x, y + 1, align, shadowId);
     			setTypePaint(g, st, x, y, align, 0);
     		}
     	}
@@ -773,7 +778,7 @@ namespace Game1
     
     	public int getWidth(string s)
     	{
-    		if (mGraphics.zoomLevel == 1)
+    		if (mGraphics.zoomLevel == 1 && imgFont != null && imgFont.texture != null && fImages != null)
     		{
     			int num = 0;
     			for (int i = 0; i < s.Length; i++)
@@ -820,7 +825,7 @@ namespace Game1
     
     	public int getHeight()
     	{
-    		if (mGraphics.zoomLevel == 1)
+    		if (mGraphics.zoomLevel == 1 && imgFont != null && imgFont.texture != null && fImages != null)
     		{
     			return height;
     		}

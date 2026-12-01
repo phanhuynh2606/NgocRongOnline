@@ -65,6 +65,9 @@ public class Player extends Character {
 
     public long lastTimeSave;
     public int lastSaveHash = 0;
+    public volatile boolean disposed = false;
+    public final java.util.concurrent.atomic.AtomicLong saveSeqCounter = new java.util.concurrent.atomic.AtomicLong(0);
+    public final java.util.concurrent.atomic.AtomicLong lastCommittedSaveSeq = new java.util.concurrent.atomic.AtomicLong(0);
     public boolean isJoinMap = false;
     public boolean isCookingBanhDay = false;
     public boolean isCookingBanhChung = false;
@@ -1221,8 +1224,12 @@ public class Player extends Character {
         MapService.gI().sendPlayerMove(this);
     }
 
-    // FIX: Thêm kiểm tra null trước khi clear để tránh crash
-    public void dispose() {
+    // FIX: Thêm kiểm tra null trước khi clear để tránh crash, đồng bộ chống race với extractSnapshot
+    public synchronized void dispose() {
+        if (this.disposed) {
+            return;
+        }
+        this.disposed = true;
         this.isJoinMap = false;
         if (itemsTradeWVP != null) {
             if (!itemsTradeWVP.isEmpty()) {

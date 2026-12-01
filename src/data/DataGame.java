@@ -296,10 +296,11 @@ public class DataGame {
             }
 
             // Caching Effect Img (phụ thuộc zoomLevel)
-            String imgKey = "eff_img_" + idT + "_x" + session.zoomLevel;
+            int zoom = Math.max(1, Math.min(4, (int) session.zoomLevel));
+            String imgKey = "eff_img_" + idT + "_x" + zoom;
             byte[] effImg = EFFECT_IMG_CACHE.get(imgKey);
             if (effImg == null) {
-                effImg = FileIO.readFile("data/effect/x" + session.zoomLevel + "/ImgEffect_" + idT + ".png");
+                effImg = FileIO.readFile("data/effect/x" + zoom + "/ImgEffect_" + idT + ".png");
                 if (effImg != null) {
                     EFFECT_IMG_CACHE.put(imgKey, effImg);
                 }
@@ -577,11 +578,12 @@ public class DataGame {
 
         Message msg = null;
         try {
-            String key = imgName + "_x" + session.zoomLevel;
+            int zoom = Math.max(1, Math.min(4, (int) session.zoomLevel));
+            String key = imgName + "_x" + zoom;
             byte[] data = IMG_BY_NAME_CACHE.get(key);
 
             if (data == null) {
-                data = FileIO.readFile("data/img_by_name/x" + session.zoomLevel + "/" + imgName + ".png");
+                data = FileIO.readFile("data/img_by_name/x" + zoom + "/" + imgName + ".png");
                 if (data != null) {
                     IMG_BY_NAME_CACHE.put(key, data);
                 }
@@ -648,8 +650,10 @@ public class DataGame {
             }
 
             int count = 0;
+            boolean completed = true;
             for (final ResFile fileEntry : files) {
                 if (session == null || !session.isConnected()) {
+                    completed = false;
                     break;
                 }
 
@@ -658,6 +662,10 @@ public class DataGame {
                     while (!nettySession.getChannel().isWritable() && nettySession.isConnected() && waitCount < 100) {
                         Thread.sleep(5);
                         waitCount++;
+                    }
+                    if (!nettySession.isConnected() || !nettySession.getChannel().isWritable()) {
+                        completed = false;
+                        break;
                     }
                 }
 
@@ -675,11 +683,18 @@ public class DataGame {
                 }
             }
 
+            if (!completed || session == null || !session.isConnected()) {
+                return;
+            }
+
             if (session instanceof network.netty.NettySession nettySession) {
                 int waitCount = 0;
                 while (!nettySession.getChannel().isWritable() && nettySession.isConnected() && waitCount < 100) {
                     Thread.sleep(5);
                     waitCount++;
+                }
+                if (!nettySession.isConnected() || !nettySession.getChannel().isWritable()) {
+                    return;
                 }
             }
 

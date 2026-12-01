@@ -38,7 +38,7 @@ import utils.Util;
 
 public class Input {
 
-    private static final Map<Integer, Object> PLAYER_ID_OBJECT = new HashMap<>();
+    private static final Map<Integer, Object> PLAYER_ID_OBJECT = new java.util.concurrent.ConcurrentHashMap<>();
     public static final int TAIXIU_TAI = 5172;
     public static final int TAIXIU_XIU = 5173;
     public static final int CHANGE_PASSWORD = 500;
@@ -123,13 +123,21 @@ public class Input {
                         Service.gI().sendThongBao(player, "Bạn phải nhập vào 1 con số từ 1-999");
                     }
                     break;
-                case TANG_NGOC_HONG:
+                case TANG_NGOC_HONG: {
                     if (player.isTrade || TransactionService.gI().check(player)) {
                         Service.gI().sendThongBao(player, "Không thể thực hiện khi đang giao dịch!");
                         return;
                     }
+                    if (text.length < 2) {
+                        Service.gI().sendThongBao(player, "Vui lòng nhập đầy đủ tên và số lượng.");
+                        return;
+                    }
                     pl = Client.gI().getPlayer(text[0]);
-                    if (pl == player) {
+                    if (pl == null) {
+                        Service.gI().sendThongBao(player, "Người chơi không tồn tại hoặc đang offline");
+                        return;
+                    }
+                    if (pl == player || pl.id == player.id) {
                         Service.gI().sendThongBao(player, "Không thể tự tặng cho chính mình.");
                         return;
                     }
@@ -140,8 +148,10 @@ public class Input {
                         Service.gI().sendThongBao(player, "Số lượng không hợp lệ.");
                         return;
                     }
-                    if (pl != null) {
-                        synchronized (player) {
+                    Object firstLock = player.id <= pl.id ? player : pl;
+                    Object secondLock = player.id <= pl.id ? pl : player;
+                    synchronized (firstLock) {
+                        synchronized (secondLock) {
                             if (numRuby >= 10 && numRuby <= 1000 && player.inventory.ruby >= numRuby) {
                                 Item item = InventoryService.gI().findVeTangNgochong(player);
                                 if (item == null || item.itemOptions == null) {
@@ -157,10 +167,8 @@ public class Input {
                                 }
                                 player.inventory.subRuby(numRuby);
                                 PlayerService.gI().sendInfoHpMpMoney(player);
-                                synchronized (pl) {
-                                    pl.inventory.addRuby(numRuby * 90 / 100);
-                                    PlayerService.gI().sendInfoHpMpMoney(pl);
-                                }
+                                pl.inventory.addRuby(numRuby * 90 / 100);
+                                PlayerService.gI().sendInfoHpMpMoney(pl);
                                 Service.gI().sendThongBao(player, "Tặng Hồng ngọc thành công");
                                 Service.gI().sendThongBao(pl,
                                         "Bạn được " + player.name + " tặng " + (numRuby * 90 / 100) + " Hồng ngọc");
@@ -171,20 +179,23 @@ public class Input {
                                         "Không đủ hoặc quá giới hạn Hồng ngọc cho phép tặng (10-1000 ngọc)");
                             }
                         }
-                    } else {
-                        Service.gI().sendThongBao(player, "Người chơi không tồn tại hoặc đang offline");
                     }
                     break;
+                }
 
                 case TANG_THOI_VANG: { // Tận dụng case này để làm Tặng Thỏi Vàng
                     if (player.isTrade || services.func.TransactionService.gI().check(player)) {
                         Service.gI().sendThongBao(player, "Không thể thực hiện khi đang giao dịch!");
                         return;
                     }
-                    if (player.getSession() == null) {
+                    if (player.getSession() == null || text.length < 2) {
                         return;
                     }
                     String name = text[0];
+                    if (text.length < 2) {
+                        Service.gI().sendThongBao(player, "Vui lòng nhập đầy đủ tên và số lượng.");
+                        return;
+                    }
                     if (name.equalsIgnoreCase(player.name)) {
                         Service.gI().sendThongBao(player, "Không thể tự tặng cho chính mình.");
                         return;
@@ -226,63 +237,69 @@ public class Input {
 
                     if (plTarget != null) {
                         // --- TRƯỜNG HỢP ONLINE ---
-                        Item thoiVangTarget = InventoryService.gI().findItemBag(plTarget, 457);
+                        synchronized (plTarget) {
+                            Item thoiVangTarget = InventoryService.gI().findItemBag(plTarget, 457);
 
-                        // Kiểm tra túi đồ: Nếu chưa có thỏi vàng thì cần 1 ô trống, nếu có rồi thì thôi
-                        if (thoiVangTarget == null && InventoryService.gI().getCountEmptyBag(plTarget) < 1) {
-                            Service.gI().sendThongBao(player, "Hành trang người nhận đã đầy.");
-                            return;
+                            // Kiểm tra túi đồ: Nếu chưa có thỏi vàng thì cần 1 ô trống, nếu có rồi thì thôi
+                            if (thoiVangTarget == null && InventoryService.gI().getCountEmptyBag(plTarget) < 1) {
+                                Service.gI().sendThongBao(player, "Hành trang người nhận đã đầy.");
+                                return;
+                            }
+
+                            Item itemGift = ItemService.gI().createNewItem((short) 457, quantity);
+                            InventoryService.gI().addItemBag(plTarget, itemGift);
+                            InventoryService.gI().sendItemBags(plTarget);
+                            Service.gI().sendThongBao(plTarget,
+                                    "Bạn nhận được " + quantity + " Thỏi vàng từ " + player.name);
+                            isSuccess = true;
                         }
-
-                        Item itemGift = ItemService.gI().createNewItem((short) 457, quantity);
-                        InventoryService.gI().addItemBag(plTarget, itemGift);
-                        InventoryService.gI().sendItemBags(plTarget);
-                        Service.gI().sendThongBao(plTarget,
-                                "Bạn nhận được " + quantity + " Thỏi vàng từ " + player.name);
-                        isSuccess = true;
-
                     } else {
                         // --- TRƯỜNG HỢP OFFLINE ---
                         Player plOffline = NDVSqlFetcher.loadPlayerByName(name);
                         if (plOffline != null) {
-                            if (plOffline.inventory != null && plOffline.inventory.itemsBag != null) {
-                                boolean hasItem = false;
-                                boolean hasSlot = false;
-
-                                // Kiểm tra xem người nhận đã có thỏi vàng chưa để cộng dồn
-                                for (Item it : plOffline.inventory.itemsBag) {
-                                    if (it.isNotNullItem() && it.template.id == 457) {
-                                        it.quantity += quantity;
-                                        // Giới hạn max 99 (nếu cần thiết, hoặc để 2 tỉ tùy source)
-                                        if (it.quantity > 2000000000)
-                                            it.quantity = 2000000000;
-                                        hasItem = true;
-                                        break;
-                                    }
+                            try {
+                                // Chặn race nếu người nhận vừa đăng nhập khi đang load offline
+                                Player onlineNow = Client.gI().getPlayer(name);
+                                if (onlineNow != null) {
+                                    Service.gI().sendThongBao(player, "Người nhận vừa đăng nhập, vui lòng thử lại.");
+                                    return;
                                 }
+                                if (plOffline.inventory != null && plOffline.inventory.itemsBag != null) {
+                                    boolean hasItem = false;
+                                    boolean hasSlot = false;
 
-                                // Nếu chưa có item, tìm ô trống để thêm mới
-                                if (!hasItem) {
-                                    for (int i = 0; i < plOffline.inventory.itemsBag.size(); i++) {
-                                        Item it = plOffline.inventory.itemsBag.get(i);
-                                        if (!it.isNotNullItem()) { // Tìm ô trống (Item null hoặc id -1)
-                                            Item newItem = ItemService.gI().createNewItem((short) 457, quantity);
-                                            newItem.createTime = System.currentTimeMillis(); // Set thời gian tạo
-                                            plOffline.inventory.itemsBag.set(i, newItem);
-                                            hasSlot = true;
+                                    for (Item it : plOffline.inventory.itemsBag) {
+                                        if (it.isNotNullItem() && it.template.id == 457) {
+                                            it.quantity = (int) Math.min((long) it.quantity + quantity, 2000000000L);
+                                            hasItem = true;
                                             break;
                                         }
                                     }
-                                } else {
-                                    hasSlot = true; // Đã cộng dồn thành công
-                                }
 
-                                if (hasSlot || hasItem) {
-                                    PlayerDAO.updatePlayer(plOffline);
-                                    isSuccess = true;
-                                } else {
-                                    Service.gI().sendThongBao(player, "Hành trang người nhận (Offline) đã đầy.");
+                                    if (!hasItem) {
+                                        for (int i = 0; i < plOffline.inventory.itemsBag.size(); i++) {
+                                            Item it = plOffline.inventory.itemsBag.get(i);
+                                            if (!it.isNotNullItem()) {
+                                                Item newItem = ItemService.gI().createNewItem((short) 457, quantity);
+                                                newItem.createTime = System.currentTimeMillis();
+                                                plOffline.inventory.itemsBag.set(i, newItem);
+                                                hasSlot = true;
+                                                break;
+                                            }
+                                        }
+                                    } else {
+                                        hasSlot = true;
+                                    }
+
+                                    if (hasSlot || hasItem) {
+                                        PlayerDAO.updatePlayer(plOffline);
+                                        isSuccess = true;
+                                    } else {
+                                        Service.gI().sendThongBao(player, "Hành trang người nhận (Offline) đã đầy.");
+                                    }
                                 }
+                            } finally {
+                                plOffline.dispose();
                             }
                         } else {
                             Service.gI().sendThongBao(player, "Người chơi không tồn tại.");
@@ -312,6 +329,10 @@ public class Input {
                         return;
                     }
                     String name = text[0];
+                    if (text.length < 2) {
+                        Service.gI().sendThongBao(player, "Vui lòng nhập đầy đủ tên và số lượng.");
+                        return;
+                    }
                     if (name.equalsIgnoreCase(player.name)) {
                         Service.gI().sendThongBao(player, "Không thể tự tặng cho chính mình.");
                         return;
@@ -353,24 +374,35 @@ public class Input {
 
                     if (plTarget != null) {
                         // --- TRƯỜNG HỢP ONLINE ---
-                        plTarget.inventory.gem += gemReceived;
-                        PlayerService.gI().sendInfoHpMpMoney(plTarget);
-                        Service.gI().sendThongBao(plTarget,
-                                "Bạn được " + player.name + " tặng " + gemReceived + " Ngọc xanh");
-                        isSuccess = true;
+                        synchronized (plTarget) {
+                            plTarget.inventory.addGem(gemReceived);
+                            PlayerService.gI().sendInfoHpMpMoney(plTarget);
+                            Service.gI().sendThongBao(plTarget,
+                                    "Bạn được " + player.name + " tặng " + gemReceived + " Ngọc xanh");
+                            isSuccess = true;
+                        }
                     } else {
                         // --- TRƯỜNG HỢP OFFLINE ---
                         Player plOffline = NDVSqlFetcher.loadPlayerByName(name);
 
                         if (plOffline != null) {
-                            if (plOffline.inventory != null) {
-                                plOffline.inventory.gem += gemReceived;
+                            try {
+                                Player onlineNow = Client.gI().getPlayer(name);
+                                if (onlineNow != null) {
+                                    Service.gI().sendThongBao(player, "Người nhận vừa đăng nhập, vui lòng thử lại.");
+                                    return;
+                                }
+                                if (plOffline.inventory != null) {
+                                    plOffline.inventory.addGem(gemReceived);
 
-                                // Lưu dữ liệu lại vào database (PlayerDAO sẽ tự đóng gói lại thành JSON)
-                                PlayerDAO.updatePlayer(plOffline);
-                                isSuccess = true;
-                            } else {
-                                Service.gI().sendThongBao(player, "Lỗi hành trang người chơi nhận.");
+                                    // Lưu dữ liệu lại vào database (PlayerDAO sẽ tự đóng gói lại thành JSON)
+                                    PlayerDAO.updatePlayer(plOffline);
+                                    isSuccess = true;
+                                } else {
+                                    Service.gI().sendThongBao(player, "Lỗi hành trang người chơi nhận.");
+                                }
+                            } finally {
+                                plOffline.dispose();
                             }
                         } else {
                             Service.gI().sendThongBao(player, "Người chơi không tồn tại.");
@@ -614,9 +646,18 @@ public class Input {
                         Service.gI().sendThongBao(player, "Không đủ quyền hạn!");
                         break;
                     }
-                    Player plChanged = (Player) PLAYER_ID_OBJECT.get((int) player.id);
-                    if (plChanged != null) {
-                        if (AlyraManager.executeQuery("select * from player where name = ?", text[0]).next()) {
+                    Player plChanged = (Player) PLAYER_ID_OBJECT.remove((int) player.id);
+                    if (plChanged != null && text.length >= 1) {
+                        boolean exists = false;
+                        var rsCheck = AlyraManager.executeQuery("select * from player where name = ?", text[0]);
+                        try {
+                            exists = rsCheck.next();
+                        } finally {
+                            if (rsCheck != null) {
+                                rsCheck.dispose();
+                            }
+                        }
+                        if (exists) {
                             Service.gI().sendThongBao(player, "Tên nhân vật đã tồn tại");
                         } else {
                             plChanged.name = text[0];
@@ -636,8 +677,17 @@ public class Input {
                 }
                     break;
                 case CHANGE_NAME_BY_ITEM: {
-                    if (player != null) {
-                        if (AlyraManager.executeQuery("select * from player where name = ?", text[0]).next()) {
+                    if (player != null && text.length >= 1) {
+                        boolean exists = false;
+                        var rsCheck = AlyraManager.executeQuery("select * from player where name = ?", text[0]);
+                        try {
+                            exists = rsCheck.next();
+                        } finally {
+                            if (rsCheck != null) {
+                                rsCheck.dispose();
+                            }
+                        }
+                        if (exists) {
                             Service.gI().sendThongBao(player, "Tên nhân vật đã tồn tại");
                             createFormChangeNameByItem(player);
                         } else if (Util.haveSpecialCharacter(text[0])) {

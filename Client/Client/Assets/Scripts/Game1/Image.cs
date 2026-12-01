@@ -91,9 +91,15 @@ namespace Game1
     
     	public static Image createImage(Image img)
     	{
-    		Image image = createImage(img.w, img.h);
+    		if (img == null)
+    		{
+    			return null;
+    		}
+    		Image image = new Image();
+    		image.w = img.w;
+    		image.h = img.h;
     		image.texture = img.texture;
-    		image.texture.Apply();
+    		image.isOwnedTexture = false;
     		return image;
     	}
     
@@ -401,10 +407,14 @@ namespace Game1
     		if (w <= 0 || h <= 0)
     		{
     			image.texture = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+    			image.isOwnedTexture = true;
+    			image.w = 1;
+    			image.h = 1;
     			return image;
     		}
 
     		image.texture = new Texture2D(w, h, TextureFormat.RGBA32, false);
+    		image.isOwnedTexture = true;
     		Color[] srcPixels = src.texture.GetPixels(x, y, w, h);
     		if (transform == 2)
     		{
@@ -431,13 +441,17 @@ namespace Game1
     	{
     		Image image = new Image();
     		image.texture = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+    		image.isOwnedTexture = true;
     		return image;
     	}
     
     	public static Image __createImage(int w, int h)
     	{
+    		w = Mathf.Max(1, w);
+    		h = Mathf.Max(1, h);
     		Image image = new Image();
     		image.texture = new Texture2D(w, h, TextureFormat.RGBA32, false);
+    		image.isOwnedTexture = true;
     		setTextureQuality(image);
     		image.w = w;
     		image.h = h;

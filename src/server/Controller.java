@@ -531,12 +531,18 @@ public class Controller implements IMessageHandler {
                     if (type == 1) {
                         DataGame.sendSizeRes(_session);
                     } else if (type == 2) {
+                        if (!_session.isSendingRes.compareAndSet(false, true)) {
+                            return;
+                        }
                         String ip = _session.ipAddress;
                         Logger.warning(ip + " dang tai du lieu\n");
                         Thread.ofVirtual().name("SendRes-" + ip).start(() -> {
                             boolean acquired = false;
                             try {
-                                SEND_RES_SEMAPHORE.acquire();
+                                if (!SEND_RES_SEMAPHORE.tryAcquire(5, java.util.concurrent.TimeUnit.SECONDS)) {
+                                    Logger.warning("[Controller] SEND_RES_SEMAPHORE busy, bỏ qua tải res cho " + ip + "\n");
+                                    return;
+                                }
                                 acquired = true;
                                 DataGame.sendRes(_session);
                             } catch (InterruptedException e) {
@@ -545,6 +551,7 @@ public class Controller implements IMessageHandler {
                                 if (acquired) {
                                     SEND_RES_SEMAPHORE.release();
                                 }
+                                _session.isSendingRes.set(false);
                             }
                         });
                     }
@@ -553,7 +560,11 @@ public class Controller implements IMessageHandler {
                     if (player != null) {
                         try {
                             _msg.reader().readByte();
-                            int[] indexItem = new int[_msg.reader().readByte()];
+                            int count = _msg.reader().readUnsignedByte();
+                            if (count > 50) {
+                                return;
+                            }
+                            int[] indexItem = new int[count];
                             for (int i = 0; i < indexItem.length; i++) {
                                 indexItem[i] = _msg.reader().readByte();
                             }
@@ -723,7 +734,7 @@ public class Controller implements IMessageHandler {
                     }
                     break;
                 case 11:
-                    byte modId = _msg.reader().readByte();
+                    int modId = _msg.reader().readUnsignedByte();
                     DataGame.requestMobTemplate(_session, modId);
                     break;
                 case 44:
@@ -978,7 +989,7 @@ public class Controller implements IMessageHandler {
                             player.nPoint.increasePoint(type, point, false);
                         }
                         break;
-                    case 18:
+                    case 18, -99:
                         byte type2 = _msg.reader().readByte();
                         short point2 = _msg.reader().readShort();
                         if (player != null && player.pet != null) {

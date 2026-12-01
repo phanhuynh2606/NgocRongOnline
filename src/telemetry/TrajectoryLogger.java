@@ -569,8 +569,9 @@ public class TrajectoryLogger {
 
         if (TelemetryConfig.STORAGE_DESTINATION == TelemetryConfig.StorageDestination.CLOUD_STREAM) {
             // ZERO-DISK LAPTOP FOOTPRINT: Stream directly to Cloud Storage
-            CloudTelemetryStreamer.gI().streamBatch(records);
-            totalFlushed.addAndGet(records.size());
+            if (CloudTelemetryStreamer.gI().streamBatch(records)) {
+                totalFlushed.addAndGet(records.size());
+            }
         } else if (TelemetryConfig.STORAGE_DESTINATION == TelemetryConfig.StorageDestination.LOCAL_DISK) {
             // Fallback disk write (only if explicitly enabled)
             writeBatchToDisk(records);

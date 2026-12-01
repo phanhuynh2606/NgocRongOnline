@@ -311,6 +311,10 @@ namespace Game1
                                 }
                                 @char.setSkillPaint(GameScr.getSkillPaint(b30), ((TileMap.tileTypeAtPixel(@char.cx, @char.cy) & 2) == 2) ? 0 : 1);
                                 Mob mob6 = GameScr.findMobInMap(mobId3);
+                                if (mob6 == null)
+                                {
+                                    return true;
+                                }
                                 if (@char.cx <= mob6.x)
                                 {
                                     @char.cdir = 1;
@@ -552,12 +556,13 @@ namespace Game1
                             if (b50 == 0)
                             {
                                 sbyte mobIndex = msg.reader().readByte();
-                                GameScr.findMobInMap(mobIndex).clearBody();
+                                GameScr.findMobInMap(mobIndex)?.clearBody();
                             }
                             if (b50 == 1)
                             {
                                 sbyte mobIndex2 = msg.reader().readByte();
-                                GameScr.findMobInMap(mobIndex2).setBody(msg.reader().readShort());
+                                short bodyId = msg.reader().readShort();
+                                GameScr.findMobInMap(mobIndex2)?.setBody(bodyId);
                             }
                             break;
                         }

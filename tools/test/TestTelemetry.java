@@ -55,13 +55,19 @@ public class TestTelemetry {
 
     private static void testConfig() {
         System.out.println("\n[Test 1] Testing TelemetryConfig...");
+        // Verify safe default destination is NONE (0-byte footprint until explicitly enabled)
+        if (TelemetryConfig.STORAGE_DESTINATION != TelemetryConfig.StorageDestination.NONE) {
+            throw new AssertionError("Default storage mode should be NONE until enabled, got: " + TelemetryConfig.STORAGE_DESTINATION);
+        }
+
         TelemetryConfig.toggleEnabled(true);
         if (!TelemetryConfig.ENABLED) throw new AssertionError("Expected ENABLED == true");
 
-        // Verify default destination is CLOUD_STREAM (Zero-disk on laptop)
+        TelemetryConfig.setStorageDestination(TelemetryConfig.StorageDestination.CLOUD_STREAM);
         if (TelemetryConfig.STORAGE_DESTINATION != TelemetryConfig.StorageDestination.CLOUD_STREAM) {
-            throw new AssertionError("Default storage mode should be CLOUD_STREAM to prevent laptop disk bloat");
+            throw new AssertionError("Expected storage mode CLOUD_STREAM after setStorageDestination");
         }
+        TelemetryConfig.setStorageDestination(TelemetryConfig.StorageDestination.NONE);
 
         TelemetryConfig.addWhitelistMap(42);
         if (!TelemetryConfig.WHITELIST_MAPS.contains(42)) throw new AssertionError("Whitelist map 42 missing");
@@ -116,22 +122,30 @@ public class TestTelemetry {
         System.out.println("\n[Test 3] Testing AntiMacroFilter...");
         AntiMacroFilter filter = AntiMacroFilter.gI();
         filter.clear();
-        System.out.println(" -> Anti-Macro filter loaded.");
+        AntiMacroFilter.FilterDecision nullDecision = filter.evaluate(null, "MOVE", 10, 10);
+        if (nullDecision != AntiMacroFilter.FilterDecision.DROP_NOT_HUMAN) {
+            throw new AssertionError("Expected DROP_NOT_HUMAN for null player");
+        }
+        filter.removePlayer(99999L);
+        System.out.println(" -> Anti-Macro filter loaded & null/cleanup checks passed.");
     }
 
     private static void testLoggerFlush() throws Exception {
         System.out.println("\n[Test 4] Testing TrajectoryLogger Asynchronous Status...");
+        TelemetryConfig.setStorageDestination(TelemetryConfig.StorageDestination.CLOUD_STREAM);
         TrajectoryLogger logger = TrajectoryLogger.gI();
         logger.start();
-
-        // Test status JSON output
-        String stats = logger.getStatusJson();
-        System.out.println(" -> Logger stats: " + stats);
-        if (!stats.contains("\"destination\":\"CLOUD_STREAM\"")) {
-            throw new AssertionError("Invalid stats JSON: " + stats);
+        try {
+            // Test status JSON output
+            String stats = logger.getStatusJson();
+            System.out.println(" -> Logger stats: " + stats);
+            if (!stats.contains("\"destination\":\"CLOUD_STREAM\"")) {
+                throw new AssertionError("Invalid stats JSON: " + stats);
+            }
+        } finally {
+            logger.stop();
+            TelemetryConfig.setStorageDestination(TelemetryConfig.StorageDestination.NONE);
         }
-
-        logger.stop();
         System.out.println(" -> Logger stop and drain passed.");
     }
 
@@ -214,6 +228,8 @@ public class TestTelemetry {
             System.out.println(" -> Cloud Streamer stats: " + CloudTelemetryStreamer.gI().getCloudMetricsJson());
         } finally {
             mockServer.stop(0);
+            TelemetryConfig.setStorageDestination(TelemetryConfig.StorageDestination.NONE);
+            TelemetryConfig.toggleEnabled(false);
         }
     }
 }

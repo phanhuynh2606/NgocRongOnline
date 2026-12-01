@@ -984,14 +984,11 @@ namespace Game1
             {
                 var (bgList, imgList) = imageMap[key];
                 var ids = idMap[key];
-    
-                for (int i = 0; i < 2; i++)
+
+                for (int j = 0; j < 8; j++)
                 {
-                    for (int j = 0; j < 8; j++)
-                    {
-                        bgList.Add(GameCanvas.loadImage($"/u/{ids[0][j]}"));
-                        imgList.Add(GameCanvas.loadImage($"/u/{ids[1][j]}"));
-                    }
+                    bgList.Add(GameCanvas.loadImage($"/u/{ids[0][j]}"));
+                    imgList.Add(GameCanvas.loadImage($"/u/{ids[1][j]}"));
                 }
             }
         }

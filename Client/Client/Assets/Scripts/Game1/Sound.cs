@@ -1,10 +1,13 @@
 namespace Game1
 {
+    using System;
+    using System.Collections.Concurrent;
     using System.Threading;
     using UnityEngine;
 
     public class Sound
     {
+        private static readonly ConcurrentQueue<Action> pendingSoundActions = new ConcurrentQueue<Action>();
         private const int INTERVAL = 5;
 
         private const int MAXTIME = 100;
@@ -263,6 +266,17 @@ namespace Game1
 
         public static void update()
         {
+            while (pendingSoundActions.TryDequeue(out Action act))
+            {
+                try
+                {
+                    act?.Invoke();
+                }
+                catch (Exception ex)
+                {
+                    Debug.LogWarning("[Sound] Action error: " + ex.Message);
+                }
+            }
         }
 
         public static void stopMusic(int x)
@@ -327,7 +341,8 @@ namespace Game1
             {
                 return false;
             }
-            return SoundRun.GetComponent<AudioSource>().isPlaying;
+            AudioSource src = SoundRun.GetComponent<AudioSource>();
+            return src != null && src.isPlaying;
         }
 
         public static void playSoundNatural(int id, float volume, bool isLoop)
@@ -336,22 +351,25 @@ namespace Game1
             {
                 return;
             }
-            if (GameCanvas.isPlaySound && !(SoundBGLoop == null))
+            if (GameCanvas.isPlaySound && SoundWater != null)
             {
                 AudioClip clip = ensureClipLoaded(id);
-                if (clip != null)
+                AudioSource src = SoundWater.GetComponent<AudioSource>();
+                if (clip != null && src != null)
                 {
-                    SoundWater.GetComponent<AudioSource>().loop = isLoop;
-                    SoundWater.GetComponent<AudioSource>().clip = clip;
-                    SoundWater.GetComponent<AudioSource>().volume = volume;
-                    SoundWater.GetComponent<AudioSource>().Play();
+                    src.loop = isLoop;
+                    src.clip = clip;
+                    src.volume = volume;
+                    src.Play();
                 }
             }
         }
 
         public static void stopSoundNatural(int id)
         {
-            SoundWater.GetComponent<AudioSource>().Stop();
+            if (SoundWater == null) return;
+            AudioSource src = SoundWater.GetComponent<AudioSource>();
+            if (src != null) src.Stop();
         }
 
         public static bool isPlayingSoundatural(int id)
@@ -360,7 +378,8 @@ namespace Game1
             {
                 return false;
             }
-            return SoundWater.GetComponent<AudioSource>().isPlaying;
+            AudioSource src = SoundWater.GetComponent<AudioSource>();
+            return src != null && src.isPlaying;
         }
 
         public static void playRainSound(float volume = 0.45f)
@@ -446,7 +465,9 @@ namespace Game1
 
         public static void sTopSoundBG(int id)
         {
-            SoundBGLoop.GetComponent<AudioSource>().Stop();
+            if (SoundBGLoop == null) return;
+            AudioSource src = SoundBGLoop.GetComponent<AudioSource>();
+            if (src != null) src.Stop();
         }
 
         public static bool isPlayingSoundBG(int id)
@@ -455,7 +476,8 @@ namespace Game1
             {
                 return false;
             }
-            return SoundBGLoop.GetComponent<AudioSource>().isPlaying;
+            AudioSource src = SoundBGLoop.GetComponent<AudioSource>();
+            return src != null && src.isPlaying;
         }
 
         public static void load(string filename, int pos)
@@ -472,29 +494,7 @@ namespace Game1
 
         private static void _load(string filename, int pos)
         {
-            if (status != 0)
-            {
-                Cout.LogError("CANNOT LOAD AUDIO " + filename + " WHEN LOADING " + filenametemp);
-                return;
-            }
-            filenametemp = filename;
-            postem = pos;
-            status = 2;
-            int i;
-            for (i = 0; i < 100; i++)
-            {
-                Thread.Sleep(5);
-                if (status == 0)
-                {
-                    break;
-                }
-            }
-            if (i == 100)
-            {
-                Cout.LogError("TOO LONG FOR LOAD AUDIO " + filename);
-                return;
-            }
-            Cout.Log("Load Audio " + filename + " done in " + i * 5 + "ms");
+            pendingSoundActions.Enqueue(() => __load(filename, pos));
         }
 
         private static void __load(string filename, int pos)
@@ -528,31 +528,7 @@ namespace Game1
 
         public static void _start(float volume, int pos)
         {
-            if (status != 0)
-            {
-                Debug.LogError("CANNOT START AUDIO WHEN STARTING");
-                return;
-            }
-            volumetem = volume;
-            postem = pos;
-            status = 3;
-            int i;
-            for (i = 0; i < 100; i++)
-            {
-                Thread.Sleep(5);
-                if (status == 0)
-                {
-                    break;
-                }
-            }
-            if (i == 100)
-            {
-                Debug.LogError("TOO LONG FOR START AUDIO");
-            }
-            else
-            {
-                Debug.Log("Start Audio done in " + i * 5 + "ms");
-            }
+            pendingSoundActions.Enqueue(() => __start(volume, pos));
         }
 
         public static void __start(float volume, int pos)
@@ -579,30 +555,7 @@ namespace Game1
 
         public static void _stop(int pos)
         {
-            if (status != 0)
-            {
-                Debug.LogError("CANNOT STOP AUDIO WHEN STOPPING");
-                return;
-            }
-            postem = pos;
-            status = 4;
-            int i;
-            for (i = 0; i < 100; i++)
-            {
-                Thread.Sleep(5);
-                if (status == 0)
-                {
-                    break;
-                }
-            }
-            if (i == 100)
-            {
-                Debug.LogError("TOO LONG FOR STOP AUDIO");
-            }
-            else
-            {
-                Debug.Log("Stop Audio done in " + i * 5 + "ms");
-            }
+            pendingSoundActions.Enqueue(() => __stop(pos));
         }
 
         public static void __stop(int pos)

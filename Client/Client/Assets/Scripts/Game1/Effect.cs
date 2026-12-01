@@ -257,6 +257,7 @@ namespace Game1
     			if (effectData.ID == id)
     			{
     				vEffData.removeElement(effectData);
+    				effectData.img?.releaseTexture();
     				break;
     			}
     		}

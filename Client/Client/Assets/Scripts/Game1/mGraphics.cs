@@ -1246,14 +1246,22 @@ namespace Game1
     	{
     		if (!lineMaterial)
     		{
-    			lineMaterial = new Material("Shader \"Lines/Colored Blended\" {SubShader { Pass {  Blend SrcAlpha OneMinusSrcAlpha  ZWrite Off Cull Off Fog { Mode Off }  BindChannels { Bind \"vertex\", vertex Bind \"color\", color }} } }");
-    			lineMaterial.hideFlags = HideFlags.HideAndDontSave;
-    			lineMaterial.shader.hideFlags = HideFlags.HideAndDontSave;
+    			Shader lineShader = Shader.Find("Hidden/Internal-Colored");
+    			if (lineShader != null)
+    			{
+    				lineMaterial = new Material(lineShader);
+    				lineMaterial.hideFlags = HideFlags.HideAndDontSave;
+    			}
     		}
     	}
     
     	public void drawlineGL(MyVector totalLine)
     	{
+    		CreateLineMaterial();
+    		if (lineMaterial == null)
+    		{
+    			return;
+    		}
     		lineMaterial.SetPass(0);
     		GL.PushMatrix();
     		GL.Begin(1);

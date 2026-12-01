@@ -16,7 +16,8 @@ import utils.Logger;
 import java.io.IOException;
 
 /**
- * NroChannelHandler: Xử lý vòng đời kết nối và phân phối Message tới Controller.
+ * NroChannelHandler: Xử lý vòng đời kết nối và phân phối Message tới
+ * Controller.
  * Tách biệt luồng I/O mạng của Netty và Game Worker Pool.
  */
 public class NroChannelHandler extends SimpleChannelInboundHandler<Message> {
@@ -58,7 +59,18 @@ public class NroChannelHandler extends SimpleChannelInboundHandler<Message> {
         }
 
         this.idleTicks = 0;
-        // Đẩy vào Mailbox của Session để xử lý tuần tự (FIFO In-Order) trên Virtual Thread
+        // Xử lý handshake -27 đồng bộ trên EventLoop để session.sentKey() cập nhật ngay
+        // trước gói pipelined kế tiếp
+        if (msg.command == -27 && !session.sentKey()) {
+            try {
+                session.sendKey();
+            } finally {
+                msg.cleanup();
+            }
+            return;
+        }
+        // Đẩy vào Mailbox của Session để xử lý tuần tự (FIFO In-Order) trên Virtual
+        // Thread
         session.enqueueMessage(msg);
     }
 
@@ -67,10 +79,12 @@ public class NroChannelHandler extends SimpleChannelInboundHandler<Message> {
         NettySession session = ctx.channel().attr(SESSION_ATTR).get();
         if (session != null) {
             try {
+                // Client.remove() đã gọi ServerManager.gI().disconnect(session), tránh trừ đôi
+                // CLIENTS
                 Client.gI().remove(session);
-                ServerManager.gI().disconnect(session);
             } catch (Exception e) {
                 Logger.logException(NroChannelHandler.class, e, "Lỗi disconnect session: " + session.getIP());
+                ServerManager.gI().disconnect(session);
             } finally {
                 session.dispose();
             }
@@ -84,7 +98,8 @@ public class NroChannelHandler extends SimpleChannelInboundHandler<Message> {
             if (idleEvent.state() == IdleState.READER_IDLE) {
                 idleTicks++;
                 NettySession session = ctx.channel().attr(SESSION_ATTR).get();
-                // Pre-auth zombie: ngắt ngay sau 30s (1 tick). Đã login: ngắt sau 180s (6 ticks)
+                // Pre-auth zombie: ngắt ngay sau 30s (1 tick). Đã login: ngắt sau 180s (6
+                // ticks)
                 if (session == null || session.player == null || idleTicks >= 6) {
                     Logger.warning("Đóng kết nối Idle (" + (idleTicks * 30) + "s) từ " + ctx.channel().remoteAddress());
                     ctx.close();

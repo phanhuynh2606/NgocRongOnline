@@ -16,7 +16,7 @@ namespace Game1
 
         public bool Paint(mGraphics g, int x, int y, int w, int h)
         {
-            if (parent != null)
+            if (parent != null && parent.currentTabIndex == PanelConstants.ChestTabs.CHEST)
             {
                 parent.paintBox(g);
                 return true;

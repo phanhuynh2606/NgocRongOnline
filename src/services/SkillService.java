@@ -1137,9 +1137,11 @@ public class SkillService {
             if (miss) {
                 dameHit = 0;
             }
-            hutHPMP(plAtt, dameHit, null, mob);
+            long mobHpBefore = (mob.point != null) ? mob.point.hp : 0L;
             sendPlayerAttackMob(plAtt, mob);
             mob.injured(plAtt, dameHit, dieWhenHpFull);
+            long actualDamage = (mob.point != null) ? Math.max(0L, mobHpBefore - mob.point.hp) : 0L;
+            hutHPMP(plAtt, actualDamage, null, mob);
         }
     }
 

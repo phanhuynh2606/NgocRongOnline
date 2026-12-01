@@ -256,11 +256,8 @@ public class GameLoopManager implements Runnable {
     public void run() {
         if (ServerManager.isRunning && !ServerManager.isReloading) {
             try {
-                // 1. Update Players
-                var players = Client.gI().getPlayers();
-                int playerCount = players.size();
-                for (int i = 0; i < playerCount; i++) {
-                    Player player = players.get(i);
+                // 1. Update Players (duyệt trực tiếp trên CopyOnWriteArrayList tránh IndexOutOfBoundsException khi thoát giữa chừng)
+                for (Player player : Client.gI().getPlayers()) {
                     if (player != null && !player.isOffline && !player.beforeDispose) {
                         try {
                             player.update();

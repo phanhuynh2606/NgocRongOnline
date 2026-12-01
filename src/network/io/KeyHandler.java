@@ -30,7 +30,7 @@ public class KeyHandler implements IKeySessionHandler {
     @Override
     public void setKey(ISession session, Message message) throws Exception {
         try {
-            int b = message.reader().readByte();
+            int b = message.reader().readUnsignedByte();
             byte[] KEYS = new byte[b];
             for (int i = 0; i < b; ++i) {
                 KEYS[i] = message.reader().readByte();

@@ -518,6 +518,7 @@ namespace Game1
         private void Update()
         {
             Session_ME.update();
+            Sound.update();
         }
 
         private int lastMouseInputFrame = -1;
@@ -678,6 +679,7 @@ namespace Game1
             else
             {
                 a = 0;
+                Application.Quit();
             }
         }
     

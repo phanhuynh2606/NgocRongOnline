@@ -52,8 +52,12 @@ public class TaySach {
                         break;
                     }
                 }
-                if (luotTay == 0) {
+                if (luotTay <= 0 || optionLevel == null) {
                     Service.gI().sendThongBao(player, "Yêu cầu lượt tẩy lớn hơn 0");
+                    return;
+                }
+                if (InventoryService.gI().getCountEmptyBag(player) <= 0) {
+                    Service.gI().sendThongBao(player, "Hành trang cần ít nhất 1 ô trống");
                     return;
                 }
                 Item sachTuyetKy_2 = ItemService.gI().createNewItem((short) sachTuyetKy.template.id);
@@ -61,6 +65,7 @@ public class TaySach {
                     Service.gI().sendThongBao(player, "Chưa được giám định!!");
                     return;
                 }
+                optionLevel.param -= 1;
                 for (int i = 1; i < sachTuyetKy.itemOptions.size(); i++) {
                     if (sachTuyetKy.itemOptions.get(i).optionTemplate.id == 232) {
                         sachTuyetKy.itemOptions.get(i).param -= 1;
@@ -70,11 +75,15 @@ public class TaySach {
                 for (int i = 1; i < sachTuyetKy.itemOptions.size(); i++) {
                     sachTuyetKy_2.itemOptions.add(new ItemOption(sachTuyetKy.itemOptions.get(i).optionTemplate.id, sachTuyetKy.itemOptions.get(i).param));
                 }
-                CombineService.gI().sendEffectSuccessCombine(player);
-                InventoryService.gI().addItemBag(player, sachTuyetKy_2);
-                InventoryService.gI().subQuantityItemsBag(player, sachTuyetKy, 1);
-                InventoryService.gI().sendItemBags(player);
-                CombineService.gI().reOpenItemCombine(player);
+                if (InventoryService.gI().addItemBag(player, sachTuyetKy_2)) {
+                    CombineService.gI().sendEffectSuccessCombine(player);
+                    InventoryService.gI().subQuantityItemsBag(player, sachTuyetKy, 1);
+                    InventoryService.gI().sendItemBags(player);
+                    CombineService.gI().reOpenItemCombine(player);
+                } else {
+                    optionLevel.param += 1;
+                    Service.gI().sendThongBao(player, "Hành trang đã đầy!");
+                }
             }
         }
     }
