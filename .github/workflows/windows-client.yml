@@ -18,6 +18,21 @@ jobs:
             throw 'Configure UNITY_LICENSE, UNITY_EMAIL and UNITY_PASSWORD in repository Actions secrets.'
           }
 
+      - name: Ensure Windows Docker engine is ready
+        run: |
+          for ($attempt = 1; $attempt -le 12; $attempt++) {
+            if ((Get-Service docker).Status -eq 'Stopped') {
+              Start-Service docker -ErrorAction Continue
+            }
+            $os = docker info --format '{{.OSType}}'
+            if ($LASTEXITCODE -eq 0) {
+              if ($os -ne 'windows') { throw "Expected Windows containers, got $os" }
+              exit 0
+            }
+            Start-Sleep -Seconds 5
+          }
+          throw 'Docker Engine failed to become ready on the Windows runner.'
+
       - uses: actions/checkout@v4
 
       - uses: game-ci/unity-builder@0f5bb589bc44895b88a5ce023182e4271420cf54 # v6.0.1
