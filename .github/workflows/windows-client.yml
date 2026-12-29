@@ -1,0 +1,49 @@
+name: Windows client
+
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - name: Check Unity credentials
+        env:
+          READY: ${{ secrets.UNITY_LICENSE != '' && secrets.UNITY_EMAIL != '' && secrets.UNITY_PASSWORD != '' }}
+        run: |
+          if ($env:READY -ne 'true') {
+            throw 'Configure UNITY_LICENSE, UNITY_EMAIL and UNITY_PASSWORD in repository Actions secrets.'
+          }
+
+      - uses: actions/checkout@v4
+
+      - uses: game-ci/unity-builder@0f5bb589bc44895b88a5ce023182e4271420cf54 # v6.0.1
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: Client/Client
+          targetPlatform: StandaloneWindows64
+          buildName: NgocRongOnline
+          versioning: None
+          customImage: unityci/editor:windows-2022.3.61f1-windows-il2cpp-4.0.0
+
+      - name: Verify Windows player
+        working-directory: build/StandaloneWindows64
+        run: |
+          foreach ($file in 'NgocRongOnline.exe', 'NgocRongOnline_Data', 'UnityPlayer.dll', 'GameAssembly.dll') {
+            if (!(Test-Path -LiteralPath $file)) { throw "Missing $file" }
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NgocRongOnline-Windows-x64
+          path: |
+            build/StandaloneWindows64/
+            !build/StandaloneWindows64/*_BackUpThisFolder_ButDontShipItWithYourGame/**
+          if-no-files-found: error
+          retention-days: 7
